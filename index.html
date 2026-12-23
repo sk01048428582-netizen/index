@@ -205,6 +205,14 @@
       padding: 12px 13px; cursor: pointer; transition: border-color 0.12s, background 0.12s;
     }
     .sif-item:hover { border-color: #b0b8c1; }
+    .sif-item-toggle { width: 100%; margin-top: 10px; }
+    @media (max-width: 960px) {
+      .left-list { max-height: none; overflow: visible; padding-right: 0; }
+      /* 펼친 점검표: 바로 위 전조 카드와 겹치는 정보는 숨기고 체크리스트를 맨 위에 둔다 */
+      .sif-inline-detail .sif-detail-summary { display: none; }
+      .sif-inline-detail .sif-checklist { order: -1; }
+      .sif-inline-detail > .card { padding: 12px; border-color: #0073e9; }
+    }
     .sif-item.selected { border-color: #0073e9; background: #f5faff; box-shadow: inset 2.5px 0 0 #0073e9; }
 
     /* Inputs & Tables */
@@ -2372,6 +2380,7 @@
       masterTierFilter = targetSif && Number(targetSif.tier) === 2 ? '2' : '1';
       activeTab = 'master';
       renderApp();
+      scrollToSifItem(sifId);
     }
 
     function openAuditFromOverview(deptId, procId = null, plantId = null) {
@@ -3255,7 +3264,7 @@
       const remainingSteps = new Set(proc.sifList.map(s => s.stepNo));
       proc.tbmSelectedSteps = (proc.tbmSelectedSteps || []).filter(no => remainingSteps.has(no));
 
-      if (selectedSifId === sifId) selectedSifId = proc.sifList[0]?.sifId || null;
+      if (selectedSifId === sifId) selectedSifId = isInlineSifLayout() ? null : (proc.sifList[0]?.sifId || null);
       saveState();
       closeModal();
       renderApp();
@@ -4834,6 +4843,7 @@
       masterTierFilter = targetSif && Number(targetSif.tier) === 2 ? '2' : '1';
       activeTab = 'master';
       renderApp();
+      scrollToSifItem(sifId);
     }
 
     // ==================== 11. 탭 3: SIF 마스터 & 전조 점검 ====================
@@ -4847,10 +4857,12 @@
       const tier2All = proc.sifList.filter(s => Number(s.tier) === 2);
       const tierScoped = masterTierFilter === '1' ? tier1All : masterTierFilter === '2' ? tier2All : proc.sifList;
       const filtered = tierScoped.filter(s => masterStatusFilter === 'ALL' || s.status === masterStatusFilter);
+      // 좁은 화면에서는 선택한 전조 바로 아래에 점검표를 펼치고, 선택이 없으면 모두 접어 둔다.
+      const inline = isInlineSifLayout();
       if (!selectedSifId || !filtered.some(s => s.sifId === selectedSifId)) {
-        selectedSifId = filtered[0]?.sifId || null;
+        selectedSifId = inline ? null : (filtered[0]?.sifId || null);
       }
-      const sel = filtered.find(s => s.sifId === selectedSifId) || filtered[0] || null;
+      const sel = filtered.find(s => s.sifId === selectedSifId) || null;
 
       return `
         <div class="stack">
@@ -4879,8 +4891,9 @@
               ` : filtered.map(item => {
                 const checkedCnt = item.precursors.filter(p => p.result !== null).length;
                 const ft = getFixTimerStatus(item);
+                const isSel = !!sel && sel.sifId === item.sifId;
                 return `
-                  <div onclick="selectSifItem('${item.sifId}')" class="sif-item ${sel && sel.sifId === item.sifId ? 'selected' : ''}">
+                  <div onclick="selectSifItem('${item.sifId}')" data-sif-item="${item.sifId}" class="sif-item ${isSel ? 'selected' : ''}">
                     <div class="flex-between">
                       <div class="flex-center">
                         ${getTierBadgeHtml(item)}
@@ -4897,15 +4910,17 @@
                       <span class="t-xs t-muted">${escapeHtml(item.category)} · ${item.freq}×${item.severity}=${item.risk}점</span>
                       <span class="t-xs t-muted">전조 ${checkedCnt}/${item.precursors.length}</span>
                     </div>
+                    ${inline ? `<button type="button" aria-expanded="${isSel}" class="btn btn-sm ${isSel ? 'btn-light' : 'btn-primary'} sif-item-toggle">${isSel ? '점검표 닫기 ▴' : '점검표 열기 ▾'}</button>` : ''}
                   </div>
+                  ${inline && isSel ? `<div class="sif-inline-detail">${renderSifDetailPanel(item)}</div>` : ''}
                 `;
               }).join('')}
             </div>
 
-            <!-- 우측 상세 점검 패널 -->
-            <div>
+            <!-- 우측 상세 점검 패널 (넓은 화면 전용) -->
+            ${inline ? '' : `<div>
               ${!sel ? `<div class="card t-sm t-muted">좌측에서 점검할 SIF 항목을 선택해 주세요.</div>` : renderSifDetailPanel(sel)}
-            </div>
+            </div>`}
           </div>
         </div>
       `;
@@ -4927,8 +4942,8 @@
       return `
         <div class="card stack">
           <!-- 상단 헤더 & STOP/FIX/GO 전환 -->
-          <div class="flex-between">
-            <div class="flex-center">
+          <div class="flex-between sif-detail-head">
+            <div class="flex-center sif-detail-summary">
               ${getTierBadgeHtml(sel)}
               <span class="badge badge-id">${sel.sifId}</span>
               <span class="badge badge-step">NO.${sel.stepNo} ${escapeHtml(sel.stepName)}</span>
@@ -4944,7 +4959,7 @@
             </div>
           </div>
 
-          <h2 class="t-lg t-xbold">${escapeHtml(sel.situation)}</h2>
+          <h2 class="t-lg t-xbold sif-detail-summary">${escapeHtml(sel.situation)}</h2>
 
           ${ft ? `
             <div class="${ft.expired ? 'banner-stop' : 'banner-warn'} stack-sm">
@@ -4991,7 +5006,7 @@
           </div>
 
           <!-- 1) 현장 전조증상 확인 체크리스트 (상단 배치) -->
-          <div class="card-soft stack-sm" style="background:#ffffff; border-color:#d1d6db;">
+          <div class="card-soft stack-sm sif-checklist" style="background:#ffffff; border-color:#d1d6db;">
             <div class="flex-between">
               <div>
                 <h3 class="t-sm t-xbold">현장 전조증상(Precursor) 수시 확인</h3>
@@ -5159,10 +5174,37 @@
       });
     }
 
-    function preserveLeftScroll(fn) {
+    const inlineSifQuery = window.matchMedia('(max-width: 960px)');
+
+    // 목록과 점검표가 한 줄로 쌓이는 좁은 화면인지 여부 (.master-layout 전환 폭과 같아야 함)
+    function isInlineSifLayout() {
+      return inlineSifQuery.matches;
+    }
+
+    inlineSifQuery.addEventListener('change', () => {
+      if (currentUserDeptId && appState && activeTab === 'master') renderAppKeepingInputs();
+    });
+
+    function getSifItemEl(sifId) {
+      return Array.from(document.querySelectorAll('[data-sif-item]')).find(el => el.dataset.sifItem === sifId) || null;
+    }
+
+    // 좁은 화면에서 해당 전조를 화면 위쪽에 맞춰 바로 아래 점검표가 보이게 한다.
+    function scrollToSifItem(sifId) {
+      if (!isInlineSifLayout()) return;
+      const el = getSifItemEl(sifId);
+      if (el) window.scrollBy(0, el.getBoundingClientRect().top - 8);
+    }
+
+    function preserveLeftScroll(fn, anchorSifId = selectedSifId) {
       const leftEl = document.getElementById('sifLeftList');
       const prevTop = leftEl ? leftEl.scrollTop : 0;
+      const anchorTop = isInlineSifLayout() && anchorSifId ? getSifItemEl(anchorSifId)?.getBoundingClientRect().top : null;
       fn();
+      if (anchorTop != null) {
+        const anchorEl = getSifItemEl(anchorSifId);
+        if (anchorEl) window.scrollBy(0, anchorEl.getBoundingClientRect().top - anchorTop);
+      }
       const restore = () => {
         const nextEl = document.getElementById('sifLeftList');
         if (nextEl) nextEl.scrollTop = prevTop;
@@ -5204,10 +5246,13 @@
     }
 
     function selectSifItem(sifId) {
+      const closing = isInlineSifLayout() && selectedSifId === sifId;
       preserveLeftScroll(() => {
-        selectedSifId = sifId;
+        selectedSifId = closing ? null : sifId;
         renderApp();
-      });
+      }, sifId);
+      if (!closing) scrollToSifItem(sifId);
+      else if ((getSifItemEl(sifId)?.getBoundingClientRect().top ?? 0) < 0) scrollToSifItem(sifId);
     }
 
     function setSifStatus(sifId, status) {
