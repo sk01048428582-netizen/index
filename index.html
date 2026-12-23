@@ -437,6 +437,8 @@
   <div id="toastContainer" class="toast-wrap"></div>
   <input type="file" id="fullBackupFileInput" accept=".json" class="hidden" onchange="handleFullBackupFileUpload(event)" />
 
+  <script src="sif-config.js"></script>
+  <script src="sif-cloud.js"></script>
   <script>
     // ==================== 0. 안전 스토리지 & 실시간 동기화 래퍼 ====================
     const STORAGE_KEY = 'sif_safety_app_v1_state_unified';
@@ -450,6 +452,7 @@
         removeItem(k) { delete memoryStore[prefix + k]; try { getNative().removeItem(k); } catch (e) {} }
       };
     }
+    const CLOUD = !!(window.SifCloud && window.SifCloud.enabled);
     const safeStorage = createSafeStore(() => window.localStorage, 'l_');
     const safeSession = createSafeStore(() => window.sessionStorage, 's_');
 
@@ -1783,6 +1786,10 @@
     }
 
     function saveState() {
+      if (CLOUD) {
+        window.SifCloud.save(appState);
+        return;
+      }
       try {
         safeStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
         if (syncChannel) syncChannel.postMessage({ type: 'STATE_UPDATED', at: Date.now() });
@@ -1790,6 +1797,7 @@
     }
 
     function reloadFromStorageSilently() {
+      if (CLOUD) return;
       appState = loadState();
       if (currentUserDeptId) {
         ensureValidProcessSelection();
@@ -1797,6 +1805,180 @@
         if (activeStatusModalOpts && !document.getElementById('modalBackdrop')?.classList.contains('hidden')) {
           renderStatusItemsModalContent();
         }
+      }
+    }
+
+    // ==================== 5-1. 공장·본부 실시간 공유 ====================
+    // sif-config.js 에 Firebase 설정이 있으면 공유 서버를 쓰고, 없으면 기존처럼 이 브라우저에만 저장한다.
+    let lastTypedAt = 0;
+    let isComposingText = false;
+    document.addEventListener('input', () => { lastTypedAt = Date.now(); }, true);
+    document.addEventListener('compositionstart', () => { isComposingText = true; }, true);
+    document.addEventListener('compositionend', () => { isComposingText = false; lastTypedAt = Date.now(); }, true);
+
+    // 입력 중이거나 입력용 모달이 열려 있으면 화면 갱신을 잠시 미룬다.
+    function canApplyRemoteState() {
+      if (isComposingText || Date.now() - lastTypedAt < 2000) return false;
+      if (document.activeElement && document.activeElement.tagName === 'SELECT') return false;
+      const modalOpen = !document.getElementById('modalBackdrop')?.classList.contains('hidden');
+      return !modalOpen || !!activeStatusModalOpts;
+    }
+
+    // 다시 그려도 저장 전 입력값, 커서, 스크롤 위치가 유지되도록 한다.
+    function renderAppKeepingInputs() {
+      const main = document.getElementById('mainContent');
+      const fields = () => Array.from(main.querySelectorAll('input, textarea, select'));
+      const before = fields();
+      const active = document.activeElement;
+      const saved = before.map((el, i) => ({
+        id: el.id, i, tag: el.tagName, value: el.value,
+        dirty: el.type !== 'file' && el.type !== 'checkbox' && (el.tagName === 'SELECT' ? !!el.id : el.value !== el.defaultValue),
+        focused: el === active,
+        sel: el === active && 'selectionStart' in el ? [el.selectionStart, el.selectionEnd] : null
+      })).filter(f => f.dirty || f.focused);
+      const scrolls = Array.from(main.querySelectorAll('*')).filter(el => el.scrollTop > 0)
+        .map(el => ({ cls: el.className, i: Array.from(main.getElementsByClassName(el.className)).indexOf(el), top: el.scrollTop }));
+      const y = window.scrollY;
+      const sifBefore = selectedSifId;
+
+      renderApp();
+
+      const after = fields();
+      if (sifBefore === selectedSifId) {
+        saved.forEach(f => {
+          const el = f.id ? document.getElementById(f.id) : (after.length === before.length ? after[f.i] : null);
+          if (!el || el.tagName !== f.tag) return;
+          if (f.dirty) el.value = f.value;
+          if (f.focused) {
+            el.focus({ preventScroll: true });
+            if (f.sel && f.sel[0] != null) { try { el.setSelectionRange(f.sel[0], f.sel[1]); } catch (e) {} }
+          }
+        });
+      }
+      scrolls.forEach(sc => {
+        const el = sc.cls ? main.getElementsByClassName(sc.cls)[sc.i] : null;
+        if (el) el.scrollTop = sc.top;
+      });
+      window.scrollTo(0, y);
+    }
+
+    function applyRemoteState(state) {
+      appState = ensureStateIntegrity(state);
+      if (!currentUserDeptId) return;
+      ensureValidProcessSelection();
+      renderAppKeepingInputs();
+      if (activeStatusModalOpts && !document.getElementById('modalBackdrop')?.classList.contains('hidden')) {
+        renderStatusItemsModalContent();
+      }
+    }
+
+    function renderSyncStatus(st) {
+      const el = document.getElementById('liveSyncBadge');
+      if (!el) return;
+      const label = { live: '실시간 공유 중', saving: '저장 중', offline: '연결 끊김 · 연결되면 자동 전송', error: '공유 오류' }[st];
+      const color = { live: '', saving: '#f59e0b', offline: '#9ca3af', error: '#e5484d' }[st];
+      el.innerHTML = `<span class="sync-dot"${color ? ` style="background:${color}; animation:none;"` : ''}></span>${label}`;
+    }
+
+    function cloudErrorText(err) {
+      const code = String((err && err.code) || err || '');
+      if (/wrong-password|invalid-credential|user-not-found|invalid-login/.test(code)) return '비밀번호가 일치하지 않습니다.';
+      if (/too-many-requests/.test(code)) return '로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.';
+      if (/network|unavailable|timeout/.test(code)) return '서버에 연결할 수 없습니다. 인터넷 연결을 확인해 주세요.';
+      if (/permission-denied/.test(code)) return '이 데이터에 접근할 권한이 없습니다.';
+      if (/resource-exhausted/.test(code)) return '오늘의 무료 사용량을 초과했습니다. 관리자에게 알려 주세요.';
+      return `연결 오류가 발생했습니다. (${code})`;
+    }
+
+    function showLoginError(msg) {
+      const err = document.getElementById('loginErrorMsg');
+      if (!err) return;
+      err.textContent = msg;
+      err.classList.toggle('hidden', !msg);
+    }
+
+    async function openCloudSession(org, plantId, deptId) {
+      appState = ensureStateIntegrity(await window.SifCloud.start(org));
+      loginAsPlantDept(plantId, deptId);
+      offerLocalDataUpload(org).catch(err => showToast(cloudErrorText(err), 'warn'));
+    }
+
+    async function cloudLogin(plantId, deptId, pw) {
+      const btn = document.querySelector('#loginOverlay button[type="submit"]');
+      if (btn) { btn.disabled = true; btn.textContent = '연결 중...'; }
+      showLoginError('');
+      try {
+        await window.SifCloud.signIn(plantId, pw);
+        await openCloudSession(plantId, plantId, deptId);
+        const inp = document.getElementById('loginPasswordInput');
+        if (inp) inp.value = '';
+      } catch (err) {
+        await window.SifCloud.logout().catch(() => {});
+        showLoginError(cloudErrorText(err));
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '로그인'; }
+      }
+    }
+
+    // 공유 이전에 이 PC에만 저장돼 있던 데이터를 한 번만 올릴지 묻는다.
+    const CLOUD_MIGRATED_KEY = 'sif_cloud_migrated_v1';
+    let pendingLocalUpload = null;
+    async function offerLocalDataUpload(org) {
+      const initialized = await window.SifCloud.isInitialized();
+      const firstHQ = org === 'hq' && !initialized;
+      const migratedKey = `${CLOUD_MIGRATED_KEY}_${org}`;
+      if (!firstHQ && (safeStorage.getItem(migratedKey) || !safeStorage.getItem(STORAGE_KEY))) return;
+      const ops = window.SifCloud.missingFrom(loadState());
+      if (!ops.length) { safeStorage.setItem(migratedKey, '1'); return; }
+      const procs = ops.filter(o => o.doc.startsWith('processes/')).length;
+      pendingLocalUpload = { ops, firstHQ, migratedKey };
+      openModal(`
+        <div class="stack">
+          <h3 class="t-md t-bold">이 PC의 기존 데이터 올리기</h3>
+          <p class="t-sm">이 PC에만 저장돼 있던 데이터 중 공유 서버에 없는 <strong>공정 ${procs}개</strong>와 관련 이력을 올릴까요? 올리면 본부와 해당 공장이 함께 볼 수 있습니다.</p>
+          <div class="flex-between" style="justify-content:flex-end;">
+            <button onclick="finishLocalDataUpload(false)" class="btn btn-light">올리지 않기</button>
+            <button onclick="finishLocalDataUpload(true)" class="btn btn-primary">공유 서버에 올리기</button>
+          </div>
+        </div>
+      `);
+    }
+
+    async function finishLocalDataUpload(doUpload) {
+      const p = pendingLocalUpload;
+      pendingLocalUpload = null;
+      closeModal();
+      if (!p) return;
+      if (doUpload && !(await window.SifCloud.upload(p.ops))) return;
+      if (p.firstHQ) await window.SifCloud.markInitialized();
+      safeStorage.setItem(p.migratedKey, '1');
+      if (doUpload) showToast('기존 데이터를 공유 서버에 올렸습니다.', 'success');
+    }
+
+    async function startCloudApp() {
+      const inp = document.getElementById('loginPasswordInput');
+      if (inp) { inp.value = ''; inp.placeholder = '비밀번호 입력'; }
+      window.SifCloud.init({
+        canApply: canApplyRemoteState,
+        onState: applyRemoteState,
+        onStatus: renderSyncStatus,
+        onSaveError: (code) => showToast(`저장하지 못했습니다. ${cloudErrorText(code)}`, 'warn')
+      });
+      appState = ensureStateIntegrity({ processes: [], bestStops: [], coachingLogs: [], stopLogs: [] });
+      renderLoginScreen();
+      window.SifCloud.watchDepartments(map => {
+        if (currentUserDeptId) return;
+        Object.assign(appState.plantDepartments, map);
+        renderLoginScreen();
+      });
+      const savedPlant = safeSession.getItem(SESSION_PLANT_KEY);
+      const savedDept = safeSession.getItem(SESSION_USER_KEY);
+      const org = await window.SifCloud.currentOrg();
+      if (!org || !savedPlant || (org !== 'hq' && org !== savedPlant)) return;
+      try {
+        await openCloudSession(org, savedPlant, savedDept || 'admin');
+      } catch (err) {
+        showLoginError(cloudErrorText(err));
       }
     }
 
@@ -2311,6 +2493,10 @@
       const plantId = selectedLoginPlantId || 'hq';
       const deptId = plantId === 'hq' ? 'hq_admin' : (selectedLoginDeptId || 'admin');
       const pw = (document.getElementById('loginPasswordInput')?.value || '').trim();
+      if (CLOUD) {
+        cloudLogin(plantId, deptId, pw);
+        return false;
+      }
       if (pw !== COMMON_PASSWORD) {
         const err = document.getElementById('loginErrorMsg');
         if (err) {
@@ -2326,6 +2512,13 @@
     }
 
     function loginAsPlantDept(plantId, deptId) {
+      // 공장 계정은 자기 공장만 볼 수 있으므로 다른 사업장은 해당 비밀번호로 다시 로그인한다.
+      if (CLOUD && window.SifCloud.scope !== 'hq' && window.SifCloud.scope !== plantId) {
+        logoutAccount();
+        selectLoginPlant(plantId);
+        showLoginError(`${getPlantName(plantId)} 비밀번호를 입력해 주세요.`);
+        return;
+      }
       stopTbmTimer();
       currentUserPlantId = (plantId === 'hq' || PLANT_LIST.some(p => p.id === plantId)) ? plantId : 'hq';
       if (currentUserPlantId === 'hq') {
@@ -2362,6 +2555,11 @@
 
     function logoutAccount() {
       stopTbmTimer();
+      if (CLOUD) {
+        window.SifCloud.logout();
+        appState = ensureStateIntegrity({ processes: [], bestStops: [], coachingLogs: [], stopLogs: [], plantDepartments: appState?.plantDepartments });
+        showLoginError('');
+      }
       currentUserPlantId = null;
       currentUserDeptId = null;
       safeSession.removeItem(SESSION_PLANT_KEY);
@@ -2740,10 +2938,14 @@
     }
 
     function resetAllData() {
+      if (CLOUD && window.SifCloud.scope !== 'hq') {
+        showToast('초기화는 모든 공장의 데이터에 적용되므로 본부 계정만 할 수 있습니다.', 'warn');
+        return;
+      }
       openModal(`
         <div class="stack">
           <h3 class="t-md t-bold">초기 데이터 복원</h3>
-          <p class="t-sm t-muted">저장된 모든 공장·부서·코칭·작업중지 및 점검 기록을 초기화하고 기본 상태(순창공장 당류공정)로 되돌립니다.</p>
+          <p class="t-sm t-muted">저장된 모든 공장·부서·코칭·작업중지 및 점검 기록을 초기화하고 기본 상태(순창공장 당류공정)로 되돌립니다.${CLOUD ? ' <strong class="t-danger">8개 공장 모두의 공유 데이터가 지워집니다.</strong> 진행하면 현재 데이터의 백업 파일을 먼저 내려받습니다.' : ''}</p>
           <div class="flex-between" style="justify-content:flex-end;">
             <button onclick="closeModal()" class="btn btn-light">취소</button>
             <button onclick="confirmResetAllData()" class="btn btn-danger">복원</button>
@@ -2753,6 +2955,10 @@
     }
 
     function confirmResetAllData() {
+      if (CLOUD) {
+        if (window.SifCloud.scope !== 'hq') return;
+        exportAllProcessesBackup();
+      }
       stopTbmTimer();
       appState = createDefaultInitialData();
       saveState();
@@ -6006,7 +6212,7 @@
             <div>
               <h2 class="t-md t-xbold">8개 공장 전체 일괄 백업 · 복원 (PC 간 데이터 이동)</h2>
               <p class="t-xs t-muted" style="margin-top:2px;">
-                현재 브라우저 저장 데이터: 전체 <strong>${allProcs.length}개 공정</strong> · SIF <strong>${totalAllSifs}건</strong> · 안전코칭 <strong>${totalCoaching}건</strong> · 작업중지 <strong>${totalStops}건</strong>
+                ${CLOUD ? '공유 서버 데이터' : '현재 브라우저 저장 데이터'}: 전체 <strong>${allProcs.length}개 공정</strong> · SIF <strong>${totalAllSifs}건</strong> · 안전코칭 <strong>${totalCoaching}건</strong> · 작업중지 <strong>${totalStops}건</strong>
               </p>
             </div>
             <div class="flex-center">
@@ -6298,6 +6504,13 @@
 
     function applyFullBackupRestore(mode) {
       if (!pendingFullBackupPayload || !Array.isArray(pendingFullBackupPayload.processes)) return;
+      if (CLOUD && mode !== 'merge') {
+        if (window.SifCloud.scope !== 'hq') {
+          showToast('전체 덮어쓰기 복원은 본부 계정만 할 수 있습니다. 병합 추가를 이용해 주세요.', 'warn');
+          return;
+        }
+        exportAllProcessesBackup();
+      }
       stopTbmTimer();
       const incoming = JSON.parse(JSON.stringify(pendingFullBackupPayload.processes));
       const usedIds = new Set(mode === 'merge' ? (appState.processes || []).map(p => p.id) : []);
@@ -6976,15 +7189,21 @@
       } catch (err) {
         const main = document.getElementById('mainContent');
         if (main) {
-          main.innerHTML = `<div class="banner-stop"><strong>화면 렌더링 복구 안내:</strong> ${escapeHtml(err.message)} <button onclick="confirmResetAllData()" class="btn btn-xs btn-danger" style="margin-left:8px;">초기 데이터 복원</button></div>`;
+          main.innerHTML = `<div class="banner-stop"><strong>화면 렌더링 복구 안내:</strong> ${escapeHtml(err.message)} ${CLOUD
+            ? '<button onclick="location.reload()" class="btn btn-xs btn-danger" style="margin-left:8px;">새로고침</button>'
+            : '<button onclick="confirmResetAllData()" class="btn btn-xs btn-danger" style="margin-left:8px;">초기 데이터 복원</button>'}</div>`;
         }
       }
     }
 
     window.addEventListener('DOMContentLoaded', () => {
-      appState = loadState();
       selectedPerfMonth = nowMonthStr();
       startFixTimerTicker();
+      if (CLOUD) {
+        startCloudApp();
+        return;
+      }
+      appState = loadState();
       const savedPlant = safeSession.getItem(SESSION_PLANT_KEY);
       const savedDept = safeSession.getItem(SESSION_USER_KEY);
       if (savedPlant && (savedPlant === 'hq' || PLANT_LIST.some(p => p.id === savedPlant))) {

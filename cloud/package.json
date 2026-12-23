@@ -1,0 +1,11 @@
+{
+  "name": "sif-cloud",
+  "private": true,
+  "scripts": {
+    "build": "esbuild sif-cloud.src.js --bundle --minify --format=iife --target=es2019 --legal-comments=none --outfile=../sif-cloud.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "firebase": "^13.5.1"
+  }
+}
