@@ -10,6 +10,9 @@ import {
 import { COLLECTIONS, flatten, unflatten, diffDocs } from './sif-state.js';
 
 const EMAIL_DOMAIN = 'sif.local';
+// Firebase는 6자 이상만 받으므로, 더 짧은 비밀번호는 정해진 글자를 붙여 사용한다.
+// 콘솔이나 API로 계정을 다시 만들 때도 같은 규칙으로 비밀번호를 넣어야 한다.
+const toAuthPassword = (pw) => (pw.length < 6 ? `${pw}-sif` : pw);
 let auth, db, hooks, scope = null;
 let unsubs = [];
 let server = {};        // 컬렉션별 최신 문서
@@ -168,7 +171,7 @@ window.SifCloud = {
   },
 
   async signIn(org, password) {
-    await signInWithEmailAndPassword(auth, `${org}@${EMAIL_DOMAIN}`, password);
+    await signInWithEmailAndPassword(auth, `${org}@${EMAIL_DOMAIN}`, toAuthPassword(password));
   },
 
   start,
