@@ -1,0 +1,30 @@
+rules_version = '2';
+// SIF 안전관리: 본부(hq)는 전체, 각 공장은 자기 공장 데이터만 읽고 쓸 수 있습니다.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function org() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email.matches('^(hq|sunchang|cheonan|osan|giheung|gunsan|danyang|gumi|icheon)@sif[.]local$')
+        ? request.auth.token.email.split('@')[0] : '';
+    }
+    function canUse(plantId) {
+      return org() == 'hq' || (org() != '' && org() == plantId);
+    }
+    // 부서 이름 목록. 로그인 화면에서 부서를 고르려면 로그인 전에도 읽어야 합니다.
+    match /plants/{plantId} {
+      allow read: if true;
+      allow write: if canUse(plantId);
+    }
+    match /meta/{id} {
+      allow read: if org() != '';
+      allow write: if org() == 'hq';
+    }
+    match /{col}/{id} {
+      allow read: if col in ['processes', 'logs', 'tbm'] && canUse(resource.data.plantId);
+      allow create: if col in ['processes', 'logs', 'tbm'] && canUse(request.resource.data.plantId);
+      allow update: if col in ['processes', 'logs', 'tbm'] && canUse(resource.data.plantId) && canUse(request.resource.data.plantId);
+      allow delete: if col in ['processes', 'logs', 'tbm'] && canUse(resource.data.plantId);
+    }
+  }
+}
