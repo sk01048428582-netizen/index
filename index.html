@@ -4940,13 +4940,6 @@
     }
 
     // 부서에 등록된 공정을 모두 보여 주고, 고른 공정의 점검표만 연다.
-    // 오늘 TBM을 한 세부공정 수. 이력을 저장하면 센다.
-    function getTbmText(procs) {
-      const done = procs.filter(p => (p.tbmHistory || []).some(r => String(r.date).startsWith(nowDateStr()))).length;
-      if (procs.length === 1) return done ? '오늘 완료' : '오늘 전';
-      return done === procs.length ? '오늘 완료' : `오늘 ${done}/${procs.length}`;
-    }
-
     // 1. 대공정, 2. 세부공정 순서로 고른다. 대공정이 많으면 목록 상자 하나로 줄인다. 점검과 TBM이 함께 쓴다.
     function renderProcessPicker(proc, forTbm = false) {
       const groups = getLineGroups(getVisibleProcesses());
@@ -4954,7 +4947,7 @@
       const hasLine = groups.some(g => g.line);
       const target = g => (g.procs.includes(proc) ? proc : forTbm ? g.procs[0] : g.procs.find(p => !getProcCheck(p).finished && getProcCheck(p).total) || g.procs[0]).id;
       const chip = (id, label, on) => `<button onclick="onProcessChange('${id}')" class="chip ${on ? 'on' : ''}" ${on ? 'aria-current="true"' : ''}>${escapeHtml(label)}</button>`;
-      const groupText = g => `${g.line || g.name} · ${forTbm ? getTbmText(g.procs) : getGroupCheck(g.procs).text}`;
+      const groupText = g => `${g.line || g.name}${forTbm ? '' : ` · ${getGroupCheck(g.procs).text}`}`;
       return `
         <div class="card card-sm stack-sm">
           <div class="flex-between">
@@ -4970,7 +4963,7 @@
           ${cur?.line ? `
           <div class="stack-sm">
             <span class="t-sm t-bold t-muted">세부공정</span>
-            <div class="chip-row">${cur.procs.map(p => chip(p.id, `${procSub(p)} · ${forTbm ? getTbmText([p]) : getProcCheck(p).text}`, p === proc)).join('')}</div>
+            <div class="chip-row">${cur.procs.map(p => chip(p.id, `${procSub(p)}${forTbm ? '' : ` · ${getProcCheck(p).text}`}`, p === proc)).join('')}</div>
           </div>` : ''}
         </div>`;
     }
@@ -7084,7 +7077,7 @@
         ['매주: [한눈에 보기]에서 실적 현황을 봅니다', '우리 부서의 안전코칭과 잘 멈춘 순간의 건수, 최근 6개월 흐름, 대표 내용이 나옵니다. 월별 막대를 누르면 그 달에 남긴 기록이 모두 나옵니다.'],
         ['매달: 대표 내용을 하나 고릅니다', '공장장과 경영진은 이 내용을 봅니다. 아래 "대표 내용 고르는 법"을 참고하세요.'],
         ['점검 항목을 다듬습니다', '[점검 > 자세히 보기]에서 현장과 맞지 않는 질문을 고치거나 더합니다. 삭제는 공장 총괄, SHE팀, 본부 계정에서 합니다.', '지금 하고 있는 안전조치가 [잘 됨]인지 [보완 필요]인지 표시합니다. 보완 필요는 고쳐야 할 것에 올라갑니다.'],
-        ['TBM 화면을 쓰는 곳', '[TBM]에서 대공정과 세부공정을 고르고, 오늘 할 작업을 골라 STOP 기준과 안전작업방법을 5분 동안 함께 읽습니다. [일지 미리보기 · 출력]으로 A4 일지를 인쇄합니다.', '[실시 이력 저장]을 누르면 공정 이름 옆에 "오늘 완료"가 나옵니다.']
+        ['TBM 화면을 쓰는 곳', '[TBM]에서 대공정과 세부공정을 고르고, 오늘 할 작업을 골라 STOP 기준과 안전작업방법을 5분 동안 함께 읽습니다. [일지 미리보기 · 출력]으로 A4 일지를 인쇄합니다.']
       ]));
 
       const plantHead = card('공장장이 하는 일', steps([
