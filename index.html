@@ -78,6 +78,13 @@
       overflow-x: auto;
       white-space: nowrap;
     }
+    .entry-btn { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 84px; padding: 16px 20px; text-align: left; border: none; border-radius: 12px; background: #0067d1; color: #ffffff; box-shadow: 0 2px 6px rgba(0, 40, 90, 0.18); }
+    .entry-btn:hover { background: #0054ab; }
+    .entry-btn.navy { background: #1f3a5f; }
+    .entry-btn.navy:hover { background: #162b47; }
+    .entry-btn strong { font-size: 20px; }
+    .entry-btn small { display: block; margin-top: 2px; font-size: 14.5px; opacity: 0.92; }
+    .entry-count { flex-shrink: 0; padding: 6px 12px; border-radius: 999px; background: #ffffff; color: #b42318; font-size: 16px; font-weight: 700; }
     .pick-line { display: flex; align-items: center; gap: 10px; }
     .pick-line label { white-space: nowrap; }
     .fold-body { margin: 6px 0 8px 14px; padding-left: 10px; border-left: 3px solid #d6e6f8; }
@@ -3429,20 +3436,6 @@
       showToast('공정이 삭제되었습니다.', 'warn');
     }
 
-    function renderSingleProcessNoticeBar(proc) {
-      if (!isIntegratedSelection() || !proc) return '';
-      const scopeProcs = getScopeProcesses();
-      if (scopeProcs.length < 2) return '';
-      return `
-        <div class="row-nowrap">
-          <label class="t-sm t-bold" for="noticeProcSelect" style="white-space:nowrap;">공정</label>
-          <select id="noticeProcSelect" class="select" onchange="onProcessChange(this.value)">
-            ${getLineGroups(scopeProcs).flatMap(g => g.procs).map(p => `<option value="${p.id}" ${p.id === proc.id ? 'selected' : ''}>${isHQUser() ? `${escapeHtml(getPlantName(p.plantId))} · ` : ''}${escapeHtml(procLabel(p))}</option>`).join('')}
-          </select>
-        </div>
-      `;
-    }
-
     // ==================== 9. 탭 1: 강도 오입력 감지 탭 ====================
     // 공정마다 다시 볼 건수를 함께 보여 줘서 어디를 열어야 하는지 바로 알게 한다.
     function renderAuditProcessPicker(proc) {
@@ -4575,12 +4568,12 @@
     function renderRiskEntryHtml() {
       const audit = getScopeProcesses().reduce((a, p) => a + getProcessAuditCounts(p).total, 0);
       const unnamed = getScopeProcesses().filter(isUnnamedProc).length;
-      const item = (tab, title, desc, tag = '') => `
-        <button onclick="switchTab('${tab}')" class="list-btn"><span><strong class="t-md">${title}</strong><br><span class="t-sm t-muted">${desc}</span></span>${tag || '<span class="t-muted">›</span>'}</button>`;
+      const item = (tab, title, desc, count, unit, cls = '') => `
+        <button onclick="switchTab('${tab}')" class="entry-btn ${cls}"><span><strong>${title}</strong><small>${desc}</small></span>${count ? `<span class="entry-count">${unit} ${count}</span>` : '<span class="t-lg">›</span>'}</button>`;
       return `
         <div class="grid-2">
-          ${item('data', '위험성평가 등록', unnamed ? '공정명이 없는 공정이 있습니다. 눌러서 이름을 넣어 주세요.' : '공정명을 적고 엑셀 표를 붙여넣어 점검 목록을 만듭니다.', unnamed ? `<span class="badge badge-stop">${unnamed}개</span>` : '')}
-          ${item('audit', '강도 확인', '잘못 적힌 강도 점수를 찾아 고칩니다.', audit ? `<span class="badge badge-fix">${audit}건</span>` : '')}
+          ${item('data', '+ 위험성평가 등록', unnamed ? '공정명이 없는 공정이 있습니다. 눌러서 이름을 넣어 주세요.' : '엑셀 표를 붙여넣어 점검 목록을 만듭니다.', unnamed, '이름 필요')}
+          ${item('audit', '강도 확인', audit ? '강도 점수를 다시 볼 항목이 있습니다.' : '잘못 적힌 강도 점수를 찾아 고칩니다.', audit, '확인할 것', 'navy')}
         </div>`;
     }
 
@@ -4947,18 +4940,25 @@
     }
 
     // 부서에 등록된 공정을 모두 보여 주고, 고른 공정의 점검표만 연다.
-    // 1. 대공정, 2. 세부공정 순서로 고른다. 대공정이 많으면 목록 상자 하나로 줄인다.
-    function renderProcessPicker(proc) {
+    // 오늘 TBM을 한 세부공정 수. 이력을 저장하면 센다.
+    function getTbmText(procs) {
+      const done = procs.filter(p => (p.tbmHistory || []).some(r => String(r.date).startsWith(nowDateStr()))).length;
+      if (procs.length === 1) return done ? '오늘 완료' : '오늘 전';
+      return done === procs.length ? '오늘 완료' : `오늘 ${done}/${procs.length}`;
+    }
+
+    // 1. 대공정, 2. 세부공정 순서로 고른다. 대공정이 많으면 목록 상자 하나로 줄인다. 점검과 TBM이 함께 쓴다.
+    function renderProcessPicker(proc, forTbm = false) {
       const groups = getLineGroups(getVisibleProcesses());
       const cur = groups.find(g => g.procs.includes(proc));
       const hasLine = groups.some(g => g.line);
-      const target = g => (g.procs.includes(proc) ? proc : g.procs.find(p => !getProcCheck(p).finished && getProcCheck(p).total) || g.procs[0]).id;
+      const target = g => (g.procs.includes(proc) ? proc : forTbm ? g.procs[0] : g.procs.find(p => !getProcCheck(p).finished && getProcCheck(p).total) || g.procs[0]).id;
       const chip = (id, label, on) => `<button onclick="onProcessChange('${id}')" class="chip ${on ? 'on' : ''}" ${on ? 'aria-current="true"' : ''}>${escapeHtml(label)}</button>`;
-      const groupText = g => `${g.line || g.name} · ${getGroupCheck(g.procs).text}`;
+      const groupText = g => `${g.line || g.name} · ${forTbm ? getTbmText(g.procs) : getGroupCheck(g.procs).text}`;
       return `
         <div class="card card-sm stack-sm">
           <div class="flex-between">
-            <span class="t-md t-bold">어느 공정을 점검하나요?</span>
+            <span class="t-md t-bold">${forTbm ? '어느 공정의 TBM인가요?' : '어느 공정을 점검하나요?'}</span>
             ${isManagerRole() || isUnnamedProc(proc) ? `<button onclick="manageProcess('${proc.id}', 'edit')" class="link-btn">${isUnnamedProc(proc) ? '공정명 넣기' : '공정명 고치기'}</button>` : ''}
           </div>
           <div class="${groups.length > 5 ? 'pick-line' : 'stack-sm'}">
@@ -4970,7 +4970,7 @@
           ${cur?.line ? `
           <div class="stack-sm">
             <span class="t-sm t-bold t-muted">세부공정</span>
-            <div class="chip-row">${cur.procs.map(p => chip(p.id, `${procSub(p)} · ${getProcCheck(p).text}`, p === proc)).join('')}</div>
+            <div class="chip-row">${cur.procs.map(p => chip(p.id, `${procSub(p)} · ${forTbm ? getTbmText([p]) : getProcCheck(p).text}`, p === proc)).join('')}</div>
           </div>` : ''}
         </div>`;
     }
@@ -5679,7 +5679,7 @@
 
       return `
         <div class="stack">
-          ${renderSingleProcessNoticeBar(proc)}
+          ${renderProcessPicker(proc, true)}
 
           <!-- 상단 5분 타이머 + 일지 출력 바 -->
           <div class="card flex-between">
@@ -7084,7 +7084,7 @@
         ['매주: [한눈에 보기]에서 실적 현황을 봅니다', '우리 부서의 안전코칭과 잘 멈춘 순간의 건수, 최근 6개월 흐름, 대표 내용이 나옵니다. 월별 막대를 누르면 그 달에 남긴 기록이 모두 나옵니다.'],
         ['매달: 대표 내용을 하나 고릅니다', '공장장과 경영진은 이 내용을 봅니다. 아래 "대표 내용 고르는 법"을 참고하세요.'],
         ['점검 항목을 다듬습니다', '[점검 > 자세히 보기]에서 현장과 맞지 않는 질문을 고치거나 더합니다. 삭제는 공장 총괄, SHE팀, 본부 계정에서 합니다.', '지금 하고 있는 안전조치가 [잘 됨]인지 [보완 필요]인지 표시합니다. 보완 필요는 고쳐야 할 것에 올라갑니다.'],
-        ['TBM 화면을 쓰는 곳', '[TBM]에서 오늘 할 작업을 고르고 STOP 기준과 안전작업방법을 5분 동안 함께 읽습니다. [일지 미리보기 · 출력]으로 A4 일지를 인쇄합니다.']
+        ['TBM 화면을 쓰는 곳', '[TBM]에서 대공정과 세부공정을 고르고, 오늘 할 작업을 골라 STOP 기준과 안전작업방법을 5분 동안 함께 읽습니다. [일지 미리보기 · 출력]으로 A4 일지를 인쇄합니다.', '[실시 이력 저장]을 누르면 공정 이름 옆에 "오늘 완료"가 나옵니다.']
       ]));
 
       const plantHead = card('공장장이 하는 일', steps([
@@ -7103,7 +7103,7 @@
       ]));
 
       const manage = card('위험성평가 등록 (공장 총괄 계정)', steps([
-        ['[한눈에 보기]에서 [위험성평가 등록]을 누릅니다', '공장 총괄 계정으로 로그인하면 첫 화면 위쪽에 있습니다.'],
+        ['[한눈에 보기]에서 [위험성평가 등록]을 누릅니다', '공장 총괄 계정으로 로그인하면 첫 화면 위쪽에 있는 파란 버튼입니다.'],
         ['어느 부서의 공정인지 고릅니다', '등록한 공정은 그 부서의 [점검]에 나타납니다.'],
         ['대공정과 세부공정을 적습니다', '예: 대공정은 조미료 공정, 세부공정은 조미료 제조. 위험성평가 파일 하나가 세부공정 하나입니다.', '이미 있는 대공정은 이름을 눌러 고릅니다. 대공정으로 나누지 않는 부서는 세부공정만 적습니다.', '하나를 등록하면 부서와 대공정이 그대로 남아 있어 다음 파일을 이어서 등록하기 쉽습니다.', '비워 두면 표에 적힌 공정명을 읽어 옵니다. 표에도 없으면 등록되지 않고 적어 달라고 알려 줍니다.', '표 하나에 공정이 여러 개면 공정마다 이름 칸이 나오고, 따로따로 등록됩니다.'],
         ['엑셀 위험성평가 표를 붙여넣습니다', '제목 줄까지 표 전체를 복사합니다. 파일(txt, tsv, csv, json)로 올려도 됩니다.'],
