@@ -288,6 +288,7 @@
     .list-btn { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; text-align: left; background: #ffffff; border: 1px solid #e5e8eb; border-radius: 10px; padding: 14px; }
     .list-btn > :last-child:not(:first-child) { flex-shrink: 0; }
     button.list-btn:hover { border-color: #0067d1; }
+    button.list-btn:disabled { opacity: 1; cursor: default; border-color: #e5e8eb; color: inherit; }
     .done-row { padding: 10px 0; border-bottom: 1px solid #eef0f3; }
     .done-row:last-child { border-bottom: none; }
     .more-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-top: 1px solid #e9edf1; }
@@ -310,6 +311,23 @@
     .trend { display: flex; align-items: flex-end; gap: 6px; min-height: 112px; }
     .trend div { flex: 1; max-width: 44px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
     .trend i { width: 100%; background: #0067d1; border-radius: 4px 4px 0 0; }
+    .perf-tile { background: #f7f9fb; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .perf-tile > strong { font-size: 30px; line-height: 1.2; letter-spacing: -0.02em; }
+    .perf-bars { display: flex; align-items: flex-end; gap: 6px; margin-top: 8px; font-size: 11.5px; }
+    .perf-bars span { white-space: nowrap; }
+    .perf-bars div { flex: 1; min-width: 0; max-width: 48px; display: flex; flex-direction: column; align-items: center; }
+    .perf-bars i { width: 100%; background: #0067d1; border-radius: 3px 3px 0 0; }
+    .perf-best { display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left; background: #f2fbf7; border: 1px solid #b7e6d2; border-radius: 10px; padding: 14px 16px; }
+    .perf-best:hover { border-color: #059669; }
+    .perf-row { display: grid; grid-template-columns: 120px 100px 120px minmax(0, 1fr) 16px; align-items: center; gap: 10px; text-align: left; background: none; border: none; border-top: 1px solid #eef0f3; padding: 12px 4px; }
+    .perf-row:hover { background: #f7f9fb; }
+    .perf-text { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    .guide-points { padding-left: 18px; font-size: 14px; display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+    .scroll-x { overflow-x: auto; }
+    .guide-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .guide-table th, .guide-table td { border: 1px solid #e5e8eb; padding: 9px 10px; text-align: left; vertical-align: top; }
+    .guide-table th { background: #f7f9fb; }
+    .guide-table .badge { white-space: nowrap; }
     .stop-rule { background: #fff5f5; color: #991b1b; border-radius: 8px; padding: 12px 14px; font-size: 14px; }
     .stop-rule strong { display: block; font-size: 13px; }
     .prec-row { border: 1px solid #d1d6db; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
@@ -327,6 +345,17 @@
       #processSelect { order: 1; }
       .grid-2.keep-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .perf-row { grid-template-columns: 1fr 1fr; row-gap: 4px; }
+      .perf-row > :first-child, .perf-row > .perf-text { grid-column: 1 / -1; }
+      .perf-row > :last-child { display: none; }
+      .perf-tile { padding: 12px 10px; }
+      .perf-bars { gap: 2px; font-size: 10.5px; }
+      .guide-table thead { display: none; }
+      .guide-table tr { display: block; border: 1px solid #e5e8eb; border-radius: 8px; margin-bottom: 8px; padding: 6px 10px; }
+      .guide-table tbody, .guide-table td { display: block; border: none; }
+      .guide-table td { padding: 4px 0; }
+      .guide-table td:not(:first-child)::before { content: attr(data-label); display: block; font-size: 12px; color: #566070; font-weight: 700; }
+      .guide-table td:first-child { font-weight: 700; }
       .group-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
       .group-row > :last-child { display: none; }
       .group-row .badge { justify-self: end; }
@@ -2526,7 +2555,7 @@
       (appState.coachingLogs || []).forEach(c => {
         if ((c.plantId || 'sunchang') === plantId && c.deptId === deptId) c.deptId = fallbackDept.id;
       });
-      (appState.stopLogs || []).forEach(s => {
+      [...(appState.stopLogs || []), ...(appState.bestStops || [])].forEach(s => {
         if ((s.plantId || 'sunchang') === plantId && s.deptId === deptId) s.deptId = fallbackDept.id;
       });
       if (currentUserPlantId === plantId && currentUserDeptId === deptId) {
@@ -2575,15 +2604,19 @@
       const tabBarEl = document.getElementById('topTabBar');
       if (tabBarEl) {
         const inManage = MANAGE_TABS.includes(activeTab);
-        const tabs = [
+        const tabs = isOverviewUser() ? [
+          { id: 'dashboard', label: '한눈에 보기' },
+          { id: 'records', label: '기록' }
+        ] : [
           { id: 'dashboard', label: isOverviewUser() ? '한눈에 보기' : '오늘 할 일' },
+          ...(isOverviewUser() ? [] : [{ id: 'overview', label: '한눈에 보기' }]),
           { id: 'master', label: '점검' },
           { id: 'tbm', label: 'TBM' },
           { id: 'records', label: '기록' },
           ...(isManagerRole() ? [{ id: 'manage', label: '관리' }] : [])
         ];
         tabBarEl.innerHTML = tabs.map(t => {
-          const on = activeTab === t.id || (t.id === 'manage' && inManage);
+          const on = activeTab === t.id || (t.id === (isOverviewUser() ? 'records' : 'manage') && inManage);
           return `<button type="button" class="tab-btn ${on ? 'active' : ''}" data-tab="${t.id}" onclick="switchTab('${t.id}')">${t.label}</button>`;
         }).join('');
       }
@@ -2606,7 +2639,10 @@
     const MANAGE_TABS = ['manage', 'audit', 'data'];
     function switchTab(tab) {
       if (tab !== 'tbm') stopTbmTimer();
-      activeTab = !isManagerRole() && MANAGE_TABS.includes(tab) ? 'dashboard' : tab;
+      const blocked = isManagerRole() ? [] : MANAGE_TABS;
+      activeTab = (isOverviewUser() ? ['master', 'tbm'] : blocked).includes(tab) ? 'dashboard' : tab;
+      // 부서의 첫 화면과 한눈에 보기는 늘 부서 전체에서 시작한다.
+      if (!isOverviewUser() && ['dashboard', 'overview'].includes(activeTab)) selectedProcessId = '__ALL__';
       renderApp();
       window.scrollTo(0, 0);
     }
@@ -3740,11 +3776,13 @@
       }));
     }
 
-    // ==================== 9-2. 월간 안전코칭 · 작업중지(STOP) 실적지표 모듈 ====================
+    // ==================== 9-2. 실적 현황: 안전코칭 · 잘 멈춘 순간 ====================
+    // 앞으로의 안전 실적은 이 두 선행지표로 본다. 건수와 함께 '대표 내용'을 항상 보여 준다.
+    const perfMonthOf = item => item.month || String(item.date || '').slice(0, 7);
+
     function getAvailablePerfMonths() {
       const set = new Set([nowMonthStr()]);
-      (appState?.coachingLogs || []).forEach(c => { if (c.month) set.add(c.month); });
-      (appState?.stopLogs || []).forEach(s => { if (s.month) set.add(s.month); });
+      ['coachingLogs', 'stopLogs', 'bestStops'].forEach(kind => (appState?.[kind] || []).forEach(x => { if (perfMonthOf(x)) set.add(perfMonthOf(x)); }));
       return Array.from(set).sort().reverse();
     }
 
@@ -3753,29 +3791,351 @@
       renderApp();
     }
 
-    function filterLogsByScope(logs, plantScope = 'ALL', deptScope = 'ALL', monthFilter = 'ALL', procId = null) {
-      return (logs || []).filter(lg => {
-        if (procId && lg.processId !== procId) return false;
-        if (plantScope !== 'ALL' && (lg.plantId || 'sunchang') !== plantScope) return false;
-        if (deptScope !== 'ALL' && (lg.deptId || 'prod') !== deptScope) return false;
-        if (monthFilter !== 'ALL' && (lg.month || String(lg.date || '').slice(0, 7)) !== monthFilter) return false;
-        return true;
+    const coachItem = c => ({
+      kind: 'coachingLogs', ref: c, text: c.content || '', action: c.result || '', change: '',
+      label: c.coachType || '안전코칭', who: [c.coachName, c.targetName].filter(Boolean).join(' → ')
+    });
+    const stopItem = s => ({ kind: 'stopLogs', ref: s, text: s.reason || '', action: s.action || '', change: s.change || '', label: '잘 멈춘 순간', who: s.reporter || '현장' });
+    const storyItem = b => ({ kind: 'bestStops', ref: b, text: b.situation || '', action: b.actionTaken || '', change: b.barrierRemoved || '', label: '잘 멈춘 순간', who: b.reporter || '현장' });
+
+    // 예전 화면은 '잘 멈춘 순간'을 등록할 때 작업중지 기록도 함께 남겼다. 같은 일을 두 번 세지 않는다.
+    const findPairedLog = (logs, b) => logs.find(s => s.date === b.date && s.plantId === b.plantId
+      && (s.reason === b.situation || (s.sifId && s.sifId === b.sifId && s.processId === b.processId)));
+
+    function getStopItems() {
+      let logs = appState?.stopLogs || [];
+      const stories = appState?.bestStops || [];
+      stories.forEach(b => {
+        const pair = findPairedLog(logs, b);
+        if (pair) logs = logs.filter(s => s !== pair);
+      });
+      return [...stories.map(storyItem), ...logs.map(stopItem)];
+    }
+
+    // scope: { plantId, deptId, procId }. 값이 없으면 전체.
+    function getPerf(scope, month) {
+      const hit = ({ ref }) => (!scope.plantId || (ref.plantId || 'sunchang') === scope.plantId)
+        && (!scope.deptId || (ref.deptId || 'prod') === scope.deptId)
+        && (!scope.procId || ref.processId === scope.procId)
+        && (month === 'ALL' || perfMonthOf(ref) === month);
+      const byDate = (a, b) => String(b.ref.date).localeCompare(String(a.ref.date));
+      const coaching = (appState?.coachingLogs || []).map(coachItem).filter(hit).sort(byDate);
+      const stops = getStopItems().filter(hit).sort(byDate);
+      return { coaching, stops, best: getBestItem([...coaching, ...stops]) };
+    }
+
+    // 사람이 고른 것이 먼저다. 고르지 않았으면 조치와 달라진 점까지 가장 자세히 적힌 것을 보여 준다.
+    function getBestItem(items) {
+      const picked = items.filter(x => x.ref.featuredAt).sort((a, b) => b.ref.featuredAt - a.ref.featuredAt)[0];
+      if (picked) return { ...picked, picked: true };
+      const score = x => (x.action ? 2 : 0) + (x.change ? 2 : 0) + Math.min(x.text.length, 120) / 60;
+      return items.slice().sort((a, b) => score(b) - score(a))[0] || null;
+    }
+
+    function getPerfScope() {
+      const plant = getCurrentContextPlantId();
+      const dept = getSelectedDeptScope();
+      const proc = isIntegratedSelection() ? null : getActiveProcess();
+      if (proc) return { plantId: proc.plantId, deptId: proc.deptId, procId: proc.id };
+      return { plantId: plant === 'ALL' ? '' : plant, deptId: dept === 'ALL' ? '' : dept, procId: '' };
+    }
+
+    // 공장·부서 순서는 늘 같다. 건수로 순위를 매기지 않는다.
+    function getPerfRows(scope, month) {
+      const row = (name, sc) => ({ name, scope: sc, ...getPerf(sc, month) });
+      if (scope.procId) return [];
+      if (!scope.plantId) return PLANT_LIST.map(pl => row(pl.name, { plantId: pl.id, deptId: '', procId: '' }));
+      if (!scope.deptId) return getPlantDepartments(scope.plantId).map(d => row(d.name, { plantId: scope.plantId, deptId: d.id, procId: '' }));
+      const procs = getScopeProcesses();
+      return procs.length > 1 ? procs.map(p => row(p.name, { plantId: p.plantId, deptId: p.deptId, procId: p.id })) : [];
+    }
+
+    function shiftMonth(month, n) {
+      const [y, m] = month.split('-').map(Number);
+      const d = new Date(y, m - 1 + n, 1);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    }
+
+    const perfMonthLabel = month => (month === 'ALL' ? '전체 기간' : month === nowMonthStr() ? '이번 달' : `${Number(month.slice(5))}월`);
+    const perfPlace = ref => [getPlantName(ref.plantId || 'sunchang'), getDeptName(ref.plantId || 'sunchang', ref.deptId || 'prod')].join(' ');
+    const perfArgs = sc => `'${sc.plantId}', '${sc.deptId}', '${sc.procId}'`;
+
+    function perfTileHtml(label, count, prev, trend) {
+      const max = Math.max(1, ...trend.map(t => t.n));
+      return `
+        <div class="perf-tile">
+          <span class="t-sm t-bold">${label}</span>
+          <strong>${count}건</strong>
+          <span class="t-xs t-muted">${prev === null ? '전체 기간' : `지난달 ${prev}건`}</span>
+          <div class="perf-bars">${trend.map(t => `<div title="${t.month} ${t.n}건"><span>${t.n}</span><i style="height:${Math.round(t.n / max * 34) + 2}px;"></i><span class="t-muted">${Number(t.month.slice(5))}월</span></div>`).join('')}</div>
+        </div>`;
+    }
+
+    function perfBestHtml(best, title) {
+      return `
+        <button onclick="openPerfItem('${best.kind}', '${best.ref.id}')" class="perf-best">
+          <span class="t-xs t-bold t-ok">${title}${best.picked ? '' : ' · 아직 고르지 않아 가장 자세한 기록을 보여 줍니다'}</span>
+          <span class="t-md t-xbold">${escapeHtml(best.text)}</span>
+          ${best.action ? `<span class="t-sm">→ ${escapeHtml(best.action)}</span>` : ''}
+          ${best.change ? `<span class="t-sm">달라진 점: ${escapeHtml(best.change)}</span>` : ''}
+          <span class="t-xs t-muted">${escapeHtml(best.label)} · ${escapeHtml(perfPlace(best.ref))} · ${escapeHtml(best.who)} · ${escapeHtml(best.ref.date)}</span>
+        </button>`;
+    }
+
+    function renderPerfSection() {
+      const month = selectedPerfMonth || nowMonthStr();
+      const scope = getPerfScope();
+      const p = getPerf(scope, month);
+      const prev = month === 'ALL' ? null : getPerf(scope, shiftMonth(month, -1));
+      const base = month === 'ALL' ? nowMonthStr() : month;
+      const months = [-5, -4, -3, -2, -1, 0].map(n => shiftMonth(base, n)).map(m => ({ month: m, p: getPerf(scope, m) }));
+      const rows = getPerfRows(scope, month);
+      return `
+        <div class="card stack">
+          <div class="flex-between">
+            <h3 class="t-lg t-xbold">실적 현황</h3>
+            <div class="btn-row">${renderMonthSelectorHtml()}<button onclick="openCoachingModal()" class="btn btn-primary">+ 안전코칭</button><button onclick="openStopMomentModal()" class="btn btn-ok">+ 잘 멈춘 순간</button></div>
+          </div>
+          <div class="grid-2 keep-2">
+            ${perfTileHtml('안전코칭', p.coaching.length, prev && prev.coaching.length, months.map(x => ({ month: x.month, n: x.p.coaching.length })))}
+            ${perfTileHtml('잘 멈춘 순간', p.stops.length, prev && prev.stops.length, months.map(x => ({ month: x.month, n: x.p.stops.length })))}
+          </div>
+          ${p.best ? perfBestHtml(p.best, `${perfMonthLabel(month)} 대표 내용`) : `<p class="t-sm t-muted">${perfMonthLabel(month)} 기록이 아직 없습니다. 1건이라도 내용을 자세히 남겨 주세요.</p>`}
+          ${rows.length ? `
+            <div class="group-list">
+              ${rows.map(r => `
+                <button onclick="openPerfList(${perfArgs(r.scope)})" class="perf-row">
+                  <span class="t-md t-bold">${escapeHtml(r.name)}</span>
+                  <span class="t-sm">안전코칭 <strong>${r.coaching.length}</strong></span>
+                  <span class="t-sm">잘 멈춘 순간 <strong>${r.stops.length}</strong></span>
+                  <span class="perf-text t-sm ${r.best ? '' : 't-muted'}">${r.best ? escapeHtml(r.best.text) : '아직 기록 없음'}</span>
+                  <span class="t-muted">›</span>
+                </button>`).join('')}
+            </div>` : `<button onclick="openPerfList(${perfArgs(scope)})" class="btn btn-light">기록 모두 보기 · 대표 내용 고르기</button>`}
+        </div>`;
+    }
+
+    function perfItemRowHtml(x) {
+      return `
+        <button onclick="openPerfItem('${x.kind}', '${x.ref.id}')" class="list-btn">
+          <span>
+            <span class="t-sm t-bold">${escapeHtml(x.text)}</span>
+            ${x.action ? `<br><span class="t-sm t-ok">→ ${escapeHtml(x.action)}</span>` : ''}
+            <br><span class="t-xs t-muted">${escapeHtml(x.label)} · ${escapeHtml(perfPlace(x.ref))} · ${escapeHtml(x.who)} · ${escapeHtml(x.ref.date)}</span>
+          </span>
+          ${x.picked || x.ref.featuredAt ? '<span class="badge badge-go">대표</span>' : '<span class="t-muted">›</span>'}
+        </button>`;
+    }
+
+    function openPerfList(plantId, deptId, procId) {
+      const month = selectedPerfMonth || nowMonthStr();
+      const p = getPerf({ plantId, deptId, procId }, month);
+      const proc = procId && (appState.processes || []).find(x => x.id === procId);
+      const name = proc ? proc.name : deptId ? `${getPlantName(plantId)} ${getDeptName(plantId, deptId)}` : plantId ? getPlantName(plantId) : '8개 공장';
+      const list = (title, items) => `<h4 class="t-md t-xbold">${title} ${items.length}건</h4>${items.map(perfItemRowHtml).join('') || '<p class="t-sm t-muted">기록이 없습니다.</p>'}`;
+      openModal(`
+        <div class="stack">
+          ${modalHeadHtml(`${escapeHtml(name)} 실적`, `${perfMonthLabel(month)} · 기록을 누르면 자세히 보고 대표 내용으로 정할 수 있습니다.`)}
+          ${p.best ? perfBestHtml(p.best, '대표 내용') : ''}
+          ${list('안전코칭', p.coaching)}
+          ${list('잘 멈춘 순간', p.stops)}
+        </div>
+      `);
+    }
+
+    function findPerfItem(kind, id) {
+      const ref = (appState?.[kind] || []).find(x => x.id === id);
+      return ref ? { coachingLogs: coachItem, stopLogs: stopItem, bestStops: storyItem }[kind](ref) : null;
+    }
+
+    function openPerfItem(kind, id) {
+      const x = findPerfItem(kind, id);
+      if (!x) return;
+      const isStop = kind !== 'coachingLogs';
+      const part = (label, text) => `<div><div class="t-xs t-bold t-muted">${label}</div><div class="t-md">${text ? escapeHtml(text) : '<span class="t-muted">아직 적지 않음</span>'}</div></div>`;
+      openModal(`
+        <div class="stack">
+          ${modalHeadHtml(escapeHtml(x.label), `${escapeHtml(perfPlace(x.ref))} · ${escapeHtml(x.who)} · ${escapeHtml(x.ref.date)}`)}
+          ${part(isStop ? '무엇을 보고 멈췄나' : '나눈 이야기', x.text)}
+          ${part(isStop ? '어떻게 고쳤나' : '달라진 점', x.action)}
+          ${isStop ? part('다시 생기지 않게 바꾼 것', x.change) : ''}
+          <button onclick="setBestItem('${kind}', '${id}')" class="btn ${x.ref.featuredAt ? 'btn-light' : 'btn-primary'} btn-big">${x.ref.featuredAt ? '대표 내용에서 빼기' : '이달의 대표 내용으로 정하기'}</button>
+          <div class="btn-row">
+            <button onclick="openPerfEdit('${kind}', '${id}')" class="btn btn-light">내용 보태기</button>
+            <button onclick="cheerPerfItem('${kind}', '${id}')" class="btn btn-ok-soft">고마워요 ${x.ref.cheers || 0}</button>
+            ${isManagerRole() ? `<button onclick="deletePerfItem('${kind}', '${id}')" class="btn btn-light">삭제</button>` : ''}
+          </div>
+        </div>
+      `);
+    }
+
+    // 한 달에 부서마다 하나만 고른다. 공장·본부 화면에는 가장 최근에 고른 것이 올라간다.
+    function setBestItem(kind, id) {
+      const x = findPerfItem(kind, id);
+      if (!x) return;
+      const on = !x.ref.featuredAt;
+      const { plantId = 'sunchang', deptId = 'prod' } = x.ref;
+      ['coachingLogs', 'stopLogs', 'bestStops'].forEach(k => (appState[k] || []).forEach(r => {
+        if (r.featuredAt && (r.plantId || 'sunchang') === plantId && (r.deptId || 'prod') === deptId && perfMonthOf(r) === perfMonthOf(x.ref)) delete r.featuredAt;
+      }));
+      if (on) x.ref.featuredAt = Date.now();
+      saveState();
+      closeModal();
+      renderApp();
+      showToast(on ? '대표 내용으로 정했습니다.' : '대표 내용에서 뺐습니다.', 'success');
+    }
+
+    function openPerfEdit(kind, id) {
+      const x = findPerfItem(kind, id);
+      if (!x) return;
+      const isStop = kind !== 'coachingLogs';
+      const field = (fid, label, value) => `<div><label class="field-label" for="${fid}">${label}</label><textarea id="${fid}" class="textarea" rows="3">${escapeHtml(value)}</textarea></div>`;
+      openModal(`
+        <div class="stack">
+          ${modalHeadHtml('내용 보태기', '보고받는 사람이 현장을 떠올릴 수 있게 적어 주세요.')}
+          ${field('perfText', isStop ? '무엇을 보고 멈췄나요?' : '어떤 이야기를 나눴나요?', x.text)}
+          ${field('perfAction', isStop ? '어떻게 고쳤나요?' : '무엇이 달라졌나요?', x.action)}
+          ${isStop ? field('perfChange', '다시 생기지 않게 무엇을 바꿨나요?', x.change) : ''}
+          <button onclick="submitPerfEdit('${kind}', '${id}')" class="btn btn-primary btn-big">저장</button>
+        </div>
+      `);
+    }
+
+    function submitPerfEdit(kind, id) {
+      const x = findPerfItem(kind, id);
+      const val = fid => (document.getElementById(fid)?.value || '').trim();
+      if (!x) return;
+      if (!val('perfText')) { showToast('내용을 적어 주세요.', 'warn'); return; }
+      if (kind === 'coachingLogs') Object.assign(x.ref, { content: val('perfText'), result: val('perfAction') });
+      else if (kind === 'stopLogs') Object.assign(x.ref, { reason: val('perfText'), action: val('perfAction'), change: val('perfChange') });
+      else {
+        const pair = findPairedLog(appState.stopLogs || [], x.ref);
+        if (pair) pair.reason = val('perfText');
+        Object.assign(x.ref, { situation: val('perfText'), actionTaken: val('perfAction'), barrierRemoved: val('perfChange') });
+      }
+      saveState();
+      renderApp();
+      openPerfItem(kind, id);
+      showToast('저장했습니다.', 'success');
+    }
+
+    function cheerPerfItem(kind, id) {
+      const x = findPerfItem(kind, id);
+      if (!x) return;
+      x.ref.cheers = (Number(x.ref.cheers) || 0) + 1;
+      saveState();
+      renderApp();
+      openPerfItem(kind, id);
+      showToast('고마운 마음을 보냈습니다.', 'success');
+    }
+
+    function deletePerfItem(kind, id) {
+      askDelete('실적 기록 삭제', '이 기록을 지웁니다. 되돌릴 수 없습니다.', () => {
+        const x = findPerfItem(kind, id);
+        const pair = x && kind === 'bestStops' && findPairedLog(appState.stopLogs || [], x.ref);
+        if (pair) appState.stopLogs = appState.stopLogs.filter(s => s !== pair);
+        appState[kind] = (appState[kind] || []).filter(r => r.id !== id);
+        saveState();
+        renderApp();
+        showToast('기록을 삭제했습니다.', 'info');
       });
     }
 
-    function getPerfMetrics(plantScope = 'ALL', deptScope = 'ALL', procId = null) {
-      const m = selectedPerfMonth || nowMonthStr();
-      const monthCoaching = filterLogsByScope(appState?.coachingLogs, plantScope, deptScope, m, procId);
-      const totalCoaching = filterLogsByScope(appState?.coachingLogs, plantScope, deptScope, 'ALL', procId);
-      const monthStops = filterLogsByScope(appState?.stopLogs, plantScope, deptScope, m, procId);
-      const totalStops = filterLogsByScope(appState?.stopLogs, plantScope, deptScope, 'ALL', procId);
+    // ---- 기록 남기기 ----
+    // 장소는 한 번에 고른다. 값: 공장|부서|공정
+    function placeSelectHtml(prefillProcId = '') {
+      const ctx = getCurrentContextPlantId();
+      const plants = PLANT_LIST.filter(pl => (isHQUser() ? ctx === 'ALL' || pl.id === ctx : pl.id === currentUserPlantId));
+      const scope = getPerfScope();
+      const procs = getVisibleProcesses();
+      const opts = plants.flatMap(pl => getPlantDepartments(pl.id).filter(d => isOverviewUser() || d.id === currentUserDeptId).flatMap(d => {
+        const mine = procs.filter(p => p.plantId === pl.id && p.deptId === d.id);
+        const head = isHQUser() ? `${pl.name} ${d.name}` : d.name;
+        return [...mine.map(p => ({ v: `${pl.id}|${d.id}|${p.id}`, t: `${head} · ${p.name}`, p })), { v: `${pl.id}|${d.id}|`, t: mine.length ? `${head} · 공통` : head, d }];
+      }));
+      const want = prefillProcId || scope.procId;
+      const sel = opts.find(o => want && o.p?.id === want) || opts.find(o => !scope.deptId || o.v.split('|')[1] === scope.deptId) || opts[0];
+      return `
+        <div class="${opts.length < 2 ? 'hidden' : ''}">
+          <label class="field-label" for="perfPlaceSelect">어디에서?</label>
+          <select id="perfPlaceSelect" class="select">${opts.map(o => `<option value="${escapeHtml(o.v)}" ${o === sel ? 'selected' : ''}>${escapeHtml(o.t)}</option>`).join('')}</select>
+        </div>`;
+    }
+
+    function readPerfForm() {
+      const val = id => (document.getElementById(id)?.value || '').trim();
+      const [plantId, deptId, processId] = val('perfPlaceSelect').split('|');
+      const proc = (appState?.processes || []).find(p => p.id === processId);
+      const date = val('perfDate') || nowDateStr();
       return {
-        monthLabel: m === 'ALL' ? '전체 누적' : m,
-        monthCoaching,
-        totalCoaching,
-        monthStops,
-        totalStops
+        val,
+        base: { date, month: date.slice(0, 7), plantId, deptId, processId: processId || '', processName: proc?.name || '공통', sifId: val('perfSif') }
       };
+    }
+
+    function whoAndDateHtml(label) {
+      return `
+        <div class="grid-2 keep-2">
+          <div><label class="field-label" for="perfWho">${label}</label><input id="perfWho" class="input" value="${escapeHtml(getCheckerName())}" placeholder="이름" /></div>
+          <div><label class="field-label" for="perfDate">날짜</label><input id="perfDate" type="date" class="input" value="${nowDateStr()}" max="${nowDateStr()}" /></div>
+        </div>`;
+    }
+
+    function openCoachingModal(procId = '', sifId = '') {
+      openModal(`
+        <div class="stack">
+          ${modalHeadHtml('안전코칭 남기기')}
+          <input type="hidden" id="perfSif" value="${escapeHtml(sifId)}" />
+          <div><span class="field-label">어떤 코칭인가요?</span>${pickRowHtml('coachType', COACHING_TYPES.map(t => ({ v: t, t })), COACHING_TYPES[0])}</div>
+          ${placeSelectHtml(procId)}
+          <div><label class="field-label" for="perfText">어떤 이야기를 나눴나요?</label><textarea id="perfText" class="textarea" rows="3" placeholder="예: 발판이 멀어 탱크 위에 올라간다고 해서 함께 발판 위치를 정함"></textarea></div>
+          <div><label class="field-label" for="perfAction">무엇이 달라졌나요? <span class="t-muted">(선택)</span></label><input id="perfAction" class="input" placeholder="예: 발판을 탱크 옆에 상시 비치" /></div>
+          ${whoAndDateHtml('코칭한 사람')}
+          <div><label class="field-label" for="coachTarget">누구와? <span class="t-muted">(선택)</span></label><input id="coachTarget" class="input" placeholder="예: 원료투입조" /></div>
+          <button onclick="saveCoachingLog()" class="btn btn-primary btn-big">저장</button>
+        </div>
+      `);
+    }
+
+    function saveCoachingLog() {
+      const { val, base } = readPerfForm();
+      if (!val('perfText')) { showToast('나눈 이야기를 적어 주세요.', 'warn'); return; }
+      appState.coachingLogs = [{
+        id: `COACH-${Date.now()}`, ...base, coachType: val('coachType') || COACHING_TYPES[0],
+        coachName: val('perfWho') || currentDeptLabel(), targetName: val('coachTarget') || '현장 작업자',
+        content: val('perfText'), result: val('perfAction')
+      }, ...(appState.coachingLogs || [])];
+      saveState();
+      closeModal();
+      renderApp();
+      showToast('안전코칭을 기록했습니다.', 'success');
+    }
+
+    function openStopMomentModal() {
+      openModal(`
+        <div class="stack">
+          ${modalHeadHtml('잘 멈춘 순간 남기기', '점검이나 신고에서 [지금 멈추기]를 누른 것은 저절로 기록됩니다.')}
+          ${placeSelectHtml()}
+          <div><label class="field-label" for="perfText">무엇을 보고 멈췄나요?</label><textarea id="perfText" class="textarea" rows="3" placeholder="예: 난간 고리가 풀린 것을 보고 투입 작업을 멈춤"></textarea></div>
+          <div><label class="field-label" for="perfAction">어떻게 고쳤나요? <span class="t-muted">(선택)</span></label><input id="perfAction" class="input" placeholder="예: 고리를 바꾸고 잠금 확인 후 다시 시작" /></div>
+          <div><label class="field-label" for="perfChange">다시 생기지 않게 무엇을 바꿨나요? <span class="t-muted">(선택)</span></label><input id="perfChange" class="input" placeholder="예: 작업 전 난간 확인을 점검표에 넣음" /></div>
+          ${whoAndDateHtml('멈춘 사람')}
+          <button onclick="saveStopMoment()" class="btn btn-ok btn-big">저장</button>
+        </div>
+      `);
+    }
+
+    function saveStopMoment() {
+      const { val, base } = readPerfForm();
+      if (!val('perfText')) { showToast('무엇을 보고 멈췄는지 적어 주세요.', 'warn'); return; }
+      appState.stopLogs = [{
+        id: `STOPLOG-${Date.now()}`, ...base, reporter: val('perfWho') || currentDeptLabel(), reason: val('perfText'),
+        action: val('perfAction'), change: val('perfChange'), source: '잘멈춘순간', cheers: 0
+      }, ...(appState.stopLogs || [])];
+      saveState();
+      closeModal();
+      renderApp();
+      showToast('잘 멈춘 순간을 기록했습니다. 고맙습니다.', 'success');
     }
 
     function recordAutoStopLog(proc, sif, reasonText, source = 'SIF전조중단') {
@@ -3797,173 +4157,13 @@
       });
     }
 
-    function openCoachingModal(prefillPlantId = '', prefillProcId = '', prefillSifId = '') {
-      const curPlant = prefillPlantId || (isHQUser() ? (getCurrentContextPlantId() !== 'ALL' ? getCurrentContextPlantId() : 'sunchang') : currentUserPlantId);
-      const plantProcs = (appState?.processes || []).filter(p => (p.plantId || 'sunchang') === curPlant);
-      const defaultProc = plantProcs.find(p => p.id === prefillProcId) || (!isIntegratedSelection() ? getActiveProcess() : null);
-      const depts = getPlantDepartments(curPlant);
-      const defaultDeptId = defaultProc?.deptId || (!isHQUser() && currentUserDeptId !== 'admin' ? currentUserDeptId : depts[0]?.id || 'prod');
-      const curAccName = getAccountById(currentUserDeptId, currentUserPlantId).name;
-
-      openModal(`
-        <div class="stack">
-          <div class="flex-between">
-            <div>
-              <h3 class="t-md t-xbold">안전코칭 10초 기록</h3>
-              <p class="t-xs t-muted">${escapeHtml(getPlantName(curPlant))} · ${escapeHtml(getDeptName(curPlant, defaultDeptId))} · ${nowDateStr()} 자동 적용</p>
-            </div>
-            <button onclick="closeModal()" class="btn btn-xs btn-light">닫기</button>
-          </div>
-
-          ${isHQUser() ? `
-            <div class="grid-2">
-              <div>
-                <label class="t-xs t-bold t-muted">공장</label>
-                <select id="coachPlantSelect" class="select" onchange="onCoachPlantChange(this.value)">
-                  ${PLANT_LIST.map(pl => `<option value="${pl.id}" ${pl.id === curPlant ? 'selected' : ''}>${pl.name}</option>`).join('')}
-                </select>
-              </div>
-              <div>
-                <label class="t-xs t-bold t-muted">부서</label>
-                <select id="coachDeptSelect" class="select">
-                  ${depts.map(d => `<option value="${d.id}" ${d.id === defaultDeptId ? 'selected' : ''}>${escapeHtml(d.name)}</option>`).join('')}
-                </select>
-              </div>
-            </div>
-          ` : `
-            <input type="hidden" id="coachPlantSelect" value="${curPlant}" />
-            <input type="hidden" id="coachDeptSelect" value="${defaultDeptId}" />
-          `}
-          <input type="hidden" id="coachProcSelect" value="${defaultProc ? defaultProc.id : ''}" />
-          <input type="hidden" id="coachSifSelect" value="${prefillSifId || ''}" />
-          <input type="hidden" id="coachNameInput" value="${escapeHtml(defaultProc?.manager || curAccName)}" />
-          <input type="hidden" id="coachDateInput" value="${nowDateStr()}" />
-          <input type="hidden" id="coachTypeSelect" value="${COACHING_TYPES[0]}" />
-
-          <!-- 1) 유형 선택 (2버튼) -->
-          <div class="stack-sm">
-            <label class="t-xs t-bold t-muted">1. 코칭 유형 선택</label>
-            <div class="grid-2">
-              ${COACHING_TYPES.map((t, i) => `
-                <button type="button" data-coach-type="${escapeHtml(t)}" onclick="selectCoachingTypeBtn('${escapeHtml(t)}')" class="btn btn-sm ${i === 0 ? 'btn-primary' : 'btn-light'}" style="padding:10px;">
-                  ${escapeHtml(t)}
-                </button>
-              `).join('')}
-            </div>
-          </div>
-
-          <!-- 2) 대상자 (선택) -->
-          <div>
-            <label class="t-xs t-bold t-muted">2. 대상자 / 작업조 (선택)</label>
-            <input id="coachTargetInput" class="input" placeholder="예: 원료투입조, 김작업" />
-          </div>
-
-          <!-- 3) 코칭 내용 한 줄 -->
-          <div>
-            <label class="t-xs t-bold t-muted">3. 코칭 핵심 내용 (한 줄)</label>
-            <textarea id="coachContentInput" class="textarea" rows="2" placeholder="PBS코칭(장벽 확인·해소) 또는 안전개입(관찰→영향→요청) 내용을 간단히 적으세요."></textarea>
-          </div>
-
-          <div class="flex-between" style="justify-content:flex-end;">
-            <button onclick="closeModal()" class="btn btn-light btn-sm">취소</button>
-            <button onclick="saveCoachingLog()" class="btn btn-primary btn-sm">저장</button>
-          </div>
-        </div>
-      `);
-    }
-
-    function selectCoachingTypeBtn(typeVal) {
-      const inp = document.getElementById('coachTypeSelect');
-      if (inp) inp.value = typeVal;
-      document.querySelectorAll('[data-coach-type]').forEach(btn => {
-        const isSel = btn.getAttribute('data-coach-type') === typeVal;
-        btn.classList.toggle('btn-primary', isSel);
-        btn.classList.toggle('btn-light', !isSel);
-      });
-    }
-
-    function onCoachPlantChange(plantId) {
-      const depts = getPlantDepartments(plantId);
-      const deptSel = document.getElementById('coachDeptSelect');
-      if (deptSel) {
-        deptSel.innerHTML = depts.map(d => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join('');
-      }
-    }
-
-    function saveCoachingLog() {
-      const plantId = document.getElementById('coachPlantSelect')?.value || (isHQUser() ? 'sunchang' : currentUserPlantId);
-      const deptId = document.getElementById('coachDeptSelect')?.value || getPlantDepartments(plantId)[0]?.id || 'prod';
-      const procId = document.getElementById('coachProcSelect')?.value || '';
-      const sifId = document.getElementById('coachSifSelect')?.value || '';
-      const coachType = document.getElementById('coachTypeSelect')?.value || COACHING_TYPES[0];
-      const coachName = (document.getElementById('coachNameInput')?.value || '').trim() || getAccountById(currentUserDeptId, currentUserPlantId).name;
-      const date = document.getElementById('coachDateInput')?.value || nowDateStr();
-      const targetName = (document.getElementById('coachTargetInput')?.value || '').trim() || '현장 작업자';
-      const content = (document.getElementById('coachContentInput')?.value || '').trim();
-
-      if (!content) {
-        showToast('코칭 핵심 내용을 입력해 주세요.', 'warn');
-        return;
-      }
-
-      const proc = (appState?.processes || []).find(p => p.id === procId) || null;
-      appState.coachingLogs = appState.coachingLogs || [];
-      appState.coachingLogs.unshift({
-        id: `COACH-${Date.now()}`,
-        date,
-        month: date.slice(0, 7),
-        plantId,
-        deptId,
-        processId: proc?.id || '',
-        processName: proc?.name || '공장 공통',
-        sifId,
-        coachType,
-        coachName,
-        targetName,
-        content
-      });
-
-      saveState();
-      closeModal();
-      renderApp();
-      showToast(`[${coachType}] 실적이 저장되었습니다.`, 'success');
-    }
-
-    function deleteCoachingLog(logId) {
-      askDelete('안전코칭 기록 삭제', '이 기록을 지웁니다. 되돌릴 수 없습니다.', () => {
-        appState.coachingLogs = (appState.coachingLogs || []).filter(c => c.id !== logId);
-        saveState();
-        renderApp();
-        showToast('안전코칭 기록을 삭제했습니다.', 'info');
-      });
-    }
-
-    function cheerStopLog(logId) {
-      const item = (appState?.stopLogs || []).find(s => s.id === logId);
-      if (!item) return;
-      item.cheers = (Number(item.cheers) || 0) + 1;
-      item.isBestStop = true;
-      saveState();
-      renderApp();
-      showToast('현장의 안전한 멈춤에 격려를 보냈습니다.', 'success');
-    }
-
-    function deleteStopLog(logId) {
-      askDelete('작업중지 기록 삭제', '이 기록을 지웁니다. 되돌릴 수 없습니다.', () => {
-        appState.stopLogs = (appState.stopLogs || []).filter(s => s.id !== logId);
-        saveState();
-        renderApp();
-        showToast('작업중지 기록을 삭제했습니다.', 'info');
-      });
-    }
-
     function renderMonthSelectorHtml() {
       const months = getAvailablePerfMonths();
       const cur = selectedPerfMonth || nowMonthStr();
       return `
-        <select class="select" style="width:auto; padding:5px 10px; font-size:12px; font-weight:600;" onchange="setPerfMonthFilter(this.value)">
-          <option value="ALL" ${cur === 'ALL' ? 'selected' : ''}>전체 누적 실적</option>
-          ${months.map(m => `<option value="${m}" ${cur === m ? 'selected' : ''}>${m} 월간 실적</option>`).join('')}
+        <select class="select" style="width:auto;" aria-label="실적을 볼 달" onchange="setPerfMonthFilter(this.value)">
+          <option value="ALL" ${cur === 'ALL' ? 'selected' : ''}>전체 기간</option>
+          ${months.map(m => `<option value="${m}" ${cur === m ? 'selected' : ''}>${m.replace('-', '년 ')}월</option>`).join('')}
         </select>
       `;
     }
@@ -4015,7 +4215,7 @@
           <div class="btn-row">
             <button onclick="openResolveModal('${proc.id}', '${sif.sifId}')" class="btn btn-ok">조치 완료</button>
             <button onclick="openPlanIssueModal('${proc.id}', '${sif.sifId}')" class="btn btn-light">${sif.status === 'STOP' ? '담당 정하기' : '담당 · 기한'}</button>
-            ${link ? `<button onclick="jumpToSifFromModal('${proc.id}', '${sif.sifId}')" class="btn btn-light">점검표</button>` : ''}
+            ${link && !isOverviewUser() ? `<button onclick="jumpToSifFromModal('${proc.id}', '${sif.sifId}')" class="btn btn-light">점검표</button>` : ''}
           </div>
         </div>`;
     }
@@ -4049,6 +4249,7 @@
       const open = getOpenIssues(procs);
       const plans = getOverduePlans(procs);
       const closed = getClosedIssues(procs, Date.now() - 14 * DAY_MS).slice(0, 5);
+      const perf = getPerf(getPerfScope(), nowMonthStr());
       const d = new Date();
       return `
         <div class="stack narrow">
@@ -4069,6 +4270,10 @@
           </div>
 
           <button onclick="openReportModal()" class="btn btn-danger-soft btn-big">위험을 봤어요 · 신고하기</button>
+          <div class="grid-2 keep-2">
+            <button onclick="openCoachingModal()" class="btn btn-light btn-big">+ 안전코칭 <small>이번 달 ${perf.coaching.length}건</small></button>
+            <button onclick="openStopMomentModal()" class="btn btn-light btn-big">+ 잘 멈춘 순간 <small>이번 달 ${perf.stops.length}건</small></button>
+          </div>
 
           ${open.length ? `
             <div class="stack-sm">
@@ -4175,7 +4380,7 @@
       if (selectedProcessId === '__ALL__') return null;
       if (isHQUser() && String(selectedProcessId).startsWith('__PDEPT__:')) return { go: `__PLANT__:${plant}`, label: getPlantName(plant) };
       if (isHQUser() && !isIntegratedSelection()) return { go: `__PLANT__:${plant}`, label: getPlantName(plant) };
-      return { go: '__ALL__', label: isHQUser() ? '8개 공장' : '공장 전체' };
+      return { go: '__ALL__', label: isHQUser() ? '8개 공장' : isOverviewUser() ? '공장 전체' : '모든 공정' };
     }
 
     let showAllDecisions = false;
@@ -4207,6 +4412,7 @@
             <div class="t-lg t-xbold">${v.head}</div>
             <div class="t-sm">${v.body}</div>
           </div>
+          ${renderPerfSection()}
           ${!d.procs.length ? emptyProcessHtml() : `
           <div class="metric-grid">
             ${getOverviewMetrics(d).map(m => `
@@ -4249,7 +4455,7 @@
             <div class="card stack-sm">
               <h3 class="t-md t-xbold">${d.repeated.length ? '되풀이되는 전조' : '이번 주 먼저 볼 전조'}</h3>
               ${(d.repeated.length ? d.repeated.slice(0, 3) : top3).map(r => `
-                <button onclick="jumpToSifFromModal('${r.proc.id}', '${r.sif.sifId}')" class="list-btn">
+                <button ${isOverviewUser() ? 'disabled' : `onclick="jumpToSifFromModal('${r.proc.id}', '${r.sif.sifId}')"`} class="list-btn">
                   <span class="t-sm"><strong>${escapeHtml(r.prec.text)}</strong><br><span class="t-xs t-muted">${escapeHtml(r.proc.name)} · ${escapeHtml(sifTag(r.sif))}</span></span>
                   ${r.count ? `<span class="t-sm t-bold t-warn">${r.count}번</span>` : ''}
                 </button>`).join('') || '<p class="t-sm t-muted">표시할 전조가 없습니다.</p>'}
@@ -4310,7 +4516,14 @@
     }
 
     // A4 한 장 보고. TBM 일지와 같은 인쇄 창을 쓴다.
+    const cutText = (t, n) => (String(t).length > n ? `${String(t).slice(0, n)}…` : String(t));
+
     function buildOverviewSheetHtml() {
+      const perfMonth = selectedPerfMonth || nowMonthStr();
+      const perfScope = getPerfScope();
+      const perf = getPerf(perfScope, perfMonth);
+      const prevPerf = perfMonth === 'ALL' ? null : getPerf(perfScope, shiftMonth(perfMonth, -1));
+      const perfRows = getPerfRows(perfScope, perfMonth);
       const d = getOverviewData(homeProcesses());
       const v = getVerdict(d);
       const groups = getOverviewGroups(d.procs);
@@ -4328,12 +4541,26 @@
             <div style="font-size:17px; font-weight:800; color:${color};">${v.head}</div>
             <div style="font-size:12px;">${v.body}</div>
           </div>
+          <h2 style="font-size:13px; margin-top:12px;">실적 현황 (${perfMonthLabel(perfMonth)}) · 안전코칭 ${perf.coaching.length}건, 잘 멈춘 순간 ${perf.stops.length}건${prevPerf ? ` <span style="font-weight:400;">(지난달 ${prevPerf.coaching.length}건, ${prevPerf.stops.length}건)</span>` : ''}</h2>
+          ${perf.best ? `
+            <div style="margin-top:6px; padding:8px 12px; border:1px solid #057a55; border-radius:6px;">
+              <div style="font-size:10px; color:#057a55; font-weight:700;">대표 내용 · ${escapeHtml(perf.best.label)} · ${escapeHtml(perfPlace(perf.best.ref))} · ${escapeHtml(perf.best.who)}</div>
+              <div style="font-size:12.5px; font-weight:700;">${escapeHtml(cutText(perf.best.text, 160))}</div>
+              ${perf.best.action ? `<div>→ ${escapeHtml(cutText(perf.best.action, 120))}</div>` : ''}
+              ${perf.best.change ? `<div>달라진 점: ${escapeHtml(cutText(perf.best.change, 120))}</div>` : ''}
+            </div>` : ''}
+          ${perfRows.length ? `
+            <table class="a4-table">
+              <thead><tr><th style="width:15%;">${groups.title.replace('별', '')}</th><th style="width:9%;">안전코칭</th><th style="width:9%;">잘 멈춤</th><th>대표 내용</th><th style="width:15%;">지금 상태</th></tr></thead>
+              <tbody>${perfRows.map((r, i) => `<tr><td><strong>${escapeHtml(r.name)}</strong></td><td style="text-align:center;">${r.coaching.length}</td><td style="text-align:center;">${r.stops.length}</td><td style="font-size:10px;">${r.best ? escapeHtml(cutText(r.best.text, 78)) : '-'}</td><td style="text-align:center; font-size:10px;">${getScopeStatus(groups.rows[i]?.procs || []).text}</td></tr>`).join('')}</tbody>
+            </table>` : ''}
+
           <table class="a4-table"><tr>${metrics.slice(0, 3).map(m => sheetMetricHtml(m)).join('')}</tr><tr>${metrics.slice(3).map(m => sheetMetricHtml(m)).join('')}</tr></table>
 
-          <h2 style="font-size:13px; margin-top:14px;">먼저 챙길 것${d.open.length > 5 ? ` (전체 ${d.open.length}건 중 5건)` : ''}</h2>
+          <h2 style="font-size:13px; margin-top:12px;">먼저 챙길 것${d.open.length > 3 ? ` (전체 ${d.open.length}건 중 3건)` : ''}</h2>
           <table class="a4-table">
             <thead><tr><th style="width:15%;">상태</th><th>내용</th><th style="width:22%;">장소</th><th style="width:14%;">담당</th></tr></thead>
-            <tbody>${d.open.length ? d.open.slice(0, 5).map(r => `
+            <tbody>${d.open.length ? d.open.slice(0, 3).map(r => `
               <tr>
                 <td style="text-align:center; font-weight:700;">${r.sif.status === 'STOP' ? '멈춤' : r.overdue ? `기한 지남<br>${formatSpan(r.overMs)}` : '조치 중'}</td>
                 <td><strong>${escapeHtml(isFieldReport(r.sif) ? r.issue.reason : r.sif.situation)}</strong>${isFieldReport(r.sif) || r.issue.reason === r.sif.situation ? '' : `<br>${escapeHtml(r.issue.reason)}`}${r.extended ? `<br>기한 ${r.extended}번 미룸` : ''}</td>
@@ -4343,19 +4570,8 @@
             </tbody>
           </table>
 
-          ${groups.rows.length ? `
-            <h2 style="font-size:13px; margin-top:14px;">${groups.title} 현황</h2>
-            <table class="a4-table">
-              <thead><tr><th>이름</th><th>상태</th><th>오늘 점검</th></tr></thead>
-              <tbody>${groups.rows.filter(r => r.procs.length).map(r => {
-                const st = getScopeStatus(r.procs), g = getDailyProgress(r.procs);
-                return `<tr><td><strong>${escapeHtml(r.name)}</strong></td><td style="text-align:center;">${st.text}</td><td style="text-align:center;">${g.done}/${g.total}</td></tr>`;
-              }).join('')}</tbody>
-            </table>
-            ${groups.rows.some(r => !r.procs.length) ? `<div style="font-size:10px; margin-top:4px;">공정 등록 전: ${groups.rows.filter(r => !r.procs.length).map(r => escapeHtml(r.name)).join(', ')}</div>` : ''}` : ''}
-
-          <h2 style="font-size:13px; margin-top:14px;">${Number(month.slice(5))}월에 고친 것 ${closed.length}건${closed.length > 4 ? ' (최근 4건)' : ''}</h2>
-          <table class="a4-table"><tbody>${closed.length ? closed.slice(0, 4).map(r => `
+          <h2 style="font-size:13px; margin-top:14px;">${Number(month.slice(5))}월에 고친 것 ${closed.length}건${closed.length > 2 ? ' (최근 2건)' : ''}</h2>
+          <table class="a4-table"><tbody>${closed.length ? closed.slice(0, 2).map(r => `
             <tr><td style="width:14%; text-align:center;">${r.log.closedAt.slice(5, 10)}</td><td>${escapeHtml(isFieldReport(r.sif) ? r.log.reason : r.sif.situation)}<br><strong>→ ${escapeHtml(r.log.action)}${r.log.kind === 'temp' ? ' (임시조치)' : ''}</strong></td></tr>`).join('')
             : '<tr><td style="text-align:center;">기록 없음</td></tr>'}</tbody></table>
           <table class="a4-table"><tr><th style="width:14%;">의견</th><td style="height:44px;"></td></tr></table>
@@ -4363,7 +4579,7 @@
     }
 
     function sheetMetricHtml(m) {
-      return `<td style="width:33%; text-align:center; padding:8px;"><div style="font-size:11px;">${m.label}</div><div style="font-size:20px; font-weight:800;${m.bad ? ' color:#c81e21;' : ''}">${m.value}</div><div style="font-size:10px; color:#475569;">${m.note}</div></td>`;
+      return `<td style="width:33%; text-align:center; padding:3px;"><div style="font-size:11px;">${m.label}</div><div style="font-size:16px; font-weight:800;${m.bad ? ' color:#c81e21;' : ''}">${m.value}</div><div style="font-size:10px; color:#475569;">${m.note}</div></td>`;
     }
 
     function openSheetOverlay(title, sheetHtml, extra = '') {
@@ -4384,50 +4600,30 @@
     // ==================== 10-1. 기록: 조치 이력 · 안전코칭 · 잘 멈춘 순간 ====================
     function renderRecordsTab() {
       const procs = homeProcesses();
-      const single = isIntegratedSelection() ? null : getActiveProcess();
-      const plant = single ? single.plantId : getCurrentContextPlantId();
-      const m = getPerfMetrics(plant, single ? 'ALL' : getSelectedDeptScope(), single?.id || null);
       const month = selectedPerfMonth || nowMonthStr();
+      const perf = getPerf(getPerfScope(), month);
       const closed = getClosedIssues(procs).filter(r => month === 'ALL' || r.log.closedAt.startsWith(month));
       return `
         <div class="stack">
           <div class="flex-between">
             <h2 class="t-xl t-xbold">기록</h2>
-            <div class="btn-row">${renderMonthSelectorHtml()}<button onclick="openCoachingModal('${plant !== 'ALL' ? plant : ''}', '${single?.id || ''}')" class="btn btn-primary">+ 안전코칭</button></div>
+            <div class="btn-row">${renderMonthSelectorHtml()}<button onclick="openCoachingModal()" class="btn btn-primary">+ 안전코칭</button><button onclick="openStopMomentModal()" class="btn btn-ok">+ 잘 멈춘 순간</button></div>
+          </div>
+          <div class="grid-2">
+            <div class="card stack-sm">
+              <div><h3 class="t-md t-xbold">안전코칭 ${perf.coaching.length}건</h3><p class="t-xs t-muted">누르면 자세히 보고 내용을 보탤 수 있습니다.</p></div>
+              <div class="stack-sm scroll-box">${perf.coaching.slice(0, 100).map(perfItemRowHtml).join('') || '<p class="t-sm t-muted">기록이 없습니다.</p>'}</div>
+            </div>
+            <div class="card stack-sm">
+              <div><h3 class="t-md t-xbold">잘 멈춘 순간 ${perf.stops.length}건</h3><p class="t-xs t-muted">위험을 알아채고 멈춘 기록입니다.</p></div>
+              <div class="stack-sm scroll-box">${perf.stops.slice(0, 100).map(perfItemRowHtml).join('') || '<p class="t-sm t-muted">기록이 없습니다.</p>'}</div>
+            </div>
           </div>
           <div class="card stack-sm">
             <h3 class="t-md t-xbold">조치한 것 ${closed.length}건</h3>
             <div class="stack-sm scroll-box">${closed.slice(0, 50).map(r => closedIssueRowHtml(r, true)).join('') || '<p class="t-sm t-muted">조치 완료 기록이 없습니다.</p>'}</div>
           </div>
-          <div class="grid-2">
-            <div class="card stack-sm">
-              <div><h3 class="t-md t-xbold">잘 멈춘 순간 ${m.monthStops.length}번</h3><p class="t-xs t-muted">줄여야 할 숫자가 아닙니다. 위험을 알아채고 멈춘 횟수입니다.</p></div>
-              <div class="stack-sm scroll-box">
-                ${m.monthStops.slice(0, 30).map(s => `
-                  <div class="done-row">
-                    <div class="t-sm t-bold">${escapeHtml(s.reason)}</div>
-                    ${s.action ? `<div class="t-sm t-ok">→ ${escapeHtml(s.action)}</div>` : ''}
-                    <div class="flex-between">
-                      <span class="t-xs t-muted">${escapeHtml(getPlantName(s.plantId))} ${escapeHtml(getDeptName(s.plantId, s.deptId))} · ${escapeHtml(s.date)} · ${escapeHtml(s.reporter || '현장')}</span>
-                      <span class="btn-row"><button onclick="cheerStopLog('${s.id}')" class="btn btn-xs btn-ok-soft">고마워요 ${s.cheers || 0}</button>${isManagerRole() ? `<button onclick="deleteStopLog('${s.id}')" class="btn btn-xs btn-light">삭제</button>` : ''}</span>
-                    </div>
-                  </div>`).join('') || '<p class="t-sm t-muted">기록이 없습니다.</p>'}
-              </div>
-            </div>
-            <div class="card stack-sm">
-              <div><h3 class="t-md t-xbold">안전코칭 ${m.monthCoaching.length}번</h3><p class="t-xs t-muted">PBS코칭과 안전개입 기록입니다.</p></div>
-              <div class="stack-sm scroll-box">
-                ${m.monthCoaching.slice(0, 30).map(c => `
-                  <div class="done-row">
-                    <div class="t-sm t-bold">${escapeHtml(c.content)}</div>
-                    <div class="flex-between">
-                      <span class="t-xs t-muted">${escapeHtml(c.coachType)} · ${escapeHtml(c.coachName)} → ${escapeHtml(c.targetName)} · ${escapeHtml(c.date)}</span>
-                      ${isManagerRole() ? `<button onclick="deleteCoachingLog('${c.id}')" class="btn btn-xs btn-light">삭제</button>` : ''}
-                    </div>
-                  </div>`).join('') || '<p class="t-sm t-muted">기록이 없습니다.</p>'}
-              </div>
-            </div>
-          </div>
+          ${isOverviewUser() ? `<button onclick="switchTab('manage')" class="list-btn"><span><strong class="t-md">관리</strong><br><span class="t-sm t-muted">공정 등록, 백업과 복원, 강도 확인, 부서 관리</span></span><span class="t-muted">›</span></button>` : ''}
         </div>`;
     }
 
@@ -4439,6 +4635,7 @@
       const item = (title, desc, action) => `<button onclick="${action}" class="list-btn"><span><strong class="t-md">${title}</strong><br><span class="t-sm t-muted">${desc}</span></span><span class="t-muted">›</span></button>`;
       return `
         <div class="stack">
+          ${isOverviewUser() ? manageBackHtml() : ''}
           <h2 class="t-xl t-xbold">관리</h2>
           <div class="grid-2">
             ${item('공정 등록 · 백업', '위험성평가 엑셀로 점검 목록 만들기', "switchTab('data')")}
@@ -4465,7 +4662,8 @@
     }
 
     function manageBackHtml() {
-      return `<button onclick="switchTab('manage')" class="link-btn">← 관리</button>`;
+      const [tab, label] = activeTab === 'manage' ? ['records', '기록'] : ['manage', '관리'];
+      return `<button onclick="switchTab('${tab}')" class="link-btn">← ${label}</button>`;
     }
 
     // ==================== 11. 탭 3: SIF 마스터 & 전조 점검 ====================
@@ -4581,7 +4779,7 @@
       return `
         <div class="stack">
           <div class="btn-row">
-            <button onclick="openCoachingModal('${proc.plantId}', '${proc.id}', '${id}')" class="btn btn-light">안전코칭 기록</button>
+            <button onclick="openCoachingModal('${proc.id}', '${id}')" class="btn btn-light">안전코칭 기록</button>
             ${isFieldReport(sel) ? '' : `<button onclick="toggleSifTier('${id}')" class="btn btn-light">${Number(sel.tier) === 2 ? '매일 점검으로 바꾸기' : '월 1회 점검으로 바꾸기'}</button>`}
           </div>
           <div class="card-soft stack-sm">
@@ -5161,7 +5359,7 @@
     function renderTbmTab() {
       const proc = getActiveProcess();
       if (!proc) {
-        return `<div class="card"><p class="t-sm t-muted">등록된 공정이 없습니다. <strong>데이터 입력</strong> 탭에서 공정을 먼저 등록해 주세요.</p></div>`;
+        return `<div class="card"><p class="t-sm t-muted">등록된 공정이 없습니다. 공정을 먼저 등록해 주세요.</p></div>`;
       }
 
       const stepMap = new Map();
@@ -6356,77 +6554,151 @@
     }
 
     // ==================== 14. 사용법 ====================
+    // 역할마다 자기 화면에서 하는 일을 순서대로 자세히 적는다. 화면의 버튼 이름이 바뀌면 여기도 함께 고친다.
     function renderGuideTab() {
       const role = isHQUser() ? 'hq' : isOverviewUser() ? 'plant' : 'dept';
       const sec = guideSubSection === 'ALL' ? role : guideSubSection;
-      const tab = (id, label) => `<button onclick="setGuideSubSection('${id}')" class="chip ${sec === id ? 'on' : ''}">${label}</button>`;
-      const steps = list => `<ol class="guide-steps">${list.map(([t, d]) => `<li><strong class="t-md">${t}</strong><p class="t-sm">${d}</p></li>`).join('')}</ol>`;
-      const colors = `
-        <div class="card stack-sm">
-          <h3 class="t-md t-xbold">네 가지 상태만 알면 됩니다</h3>
-          <div class="more-row"><span class="badge badge-cat">점검 전</span><span class="t-sm">오늘 아직 보지 않은 것. 안전하다는 뜻이 아닙니다.</span></div>
-          <div class="more-row"><span class="badge badge-go">이상 없음 GO</span><span class="t-sm">오늘 눈으로 확인한 것</span></div>
-          <div class="more-row"><span class="badge badge-fix">조치 중 FIX</span><span class="t-sm">기한 안에 고쳐야 하는 것</span></div>
-          <div class="more-row"><span class="badge badge-stop">멈춤 STOP</span><span class="t-sm">고치기 전에는 다시 시작하면 안 되는 것</span></div>
-        </div>`;
+      const card = (title, body, desc = '') => `<div class="card stack-sm"><div><h3 class="t-lg t-xbold">${title}</h3>${desc ? `<p class="t-sm t-muted">${desc}</p>` : ''}</div>${body}</div>`;
+      const points = list => `<ul class="guide-points">${list.map(x => `<li>${x}</li>`).join('')}</ul>`;
+      const steps = list => `<ol class="guide-steps">${list.map(([t, ...d]) => `<li><strong class="t-md">${t}</strong>${d.length > 1 ? points(d) : `<p class="t-sm">${d[0]}</p>`}</li>`).join('')}</ol>`;
+      const qa = list => list.map(([q, a]) => `<details class="read-row"><summary>${q}</summary><p class="t-sm">${a}</p></details>`).join('');
+      const table = (head, rows) => `<div class="scroll-x"><table class="guide-table"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td data-label="${head[i]}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+
+      const states = card('상태 네 가지', table(['표시', '뜻', '이렇게 하세요'], [
+        ['<span class="badge badge-cat">점검 전</span>', '오늘 아직 확인하지 않았습니다. 안전하다는 뜻이 아닙니다.', '작업 전에 [점검]에서 확인합니다. 날짜가 바뀌면 다시 점검 전이 됩니다.'],
+        ['<span class="badge badge-go">이상 없음 GO</span>', '오늘 눈으로 확인했고 방호장치가 제대로 있습니다.', '작업해도 됩니다. 중간에 달라지면 다시 신고합니다.'],
+        ['<span class="badge badge-fix">조치 중 FIX</span>', '임시로 막아 두었거나 보완이 필요합니다.', '정한 기한 안에 고치고 [조치 완료]를 누릅니다.'],
+        ['<span class="badge badge-stop">멈춤 STOP</span>', '인터록 해제, 안전난간 개방, LOTO 미실시처럼 핵심 방호가 무너졌습니다.', '작업을 멈춥니다. 조치한 내용을 적기 전에는 풀리지 않습니다.']
+      ]));
+
+      const coaching = card('안전코칭 남기는 법', `
+        ${table(['종류', '무엇을 하나요', '예시'], [
+          ['<strong>PBS코칭</strong>', '"왜 규정을 어겼나?" 대신 "안전하게 일하는 데 막히는 것이 무엇인가?"를 묻고, 발판·공구·동선·절차의 걸림돌을 함께 없앱니다.', '발판이 멀어 탱크 위로 올라간다는 말을 듣고 발판을 탱크 옆에 두기로 함'],
+          ['<strong>안전개입</strong>', '위험한 순간에 비난하지 않고 10초 안에 말해 잠깐 멈추고 함께 안전하게 만듭니다.', '난간 고리가 풀린 채 투입하려는 동료를 멈추고 함께 잠금']
+        ])}
+        <h4 class="t-md t-bold">안전개입 10초 대화 순서</h4>
+        ${steps([
+          ['관찰: 본 것을 그대로 말합니다', '"지금 투입구 안전난간 고리가 풀려 있고 바닥에 물기가 있어요."'],
+          ['영향: 어떻게 다칠 수 있는지 말합니다', '"미끄러지면 안쪽으로 떨어져 크게 다칠 수 있습니다."'],
+          ['요청: 함께 하자고 말합니다', '"잠깐 멈추고 물기부터 닦은 뒤 난간 잠그고 같이 합시다."']
+        ])}
+        <h4 class="t-md t-bold">기록하기</h4>
+        ${steps([
+          ['[+ 안전코칭]을 누릅니다', '[오늘 할 일], [한눈에 보기], [기록] 화면에 있습니다. 점검 항목의 [자세히 보기]에도 [안전코칭 기록]이 있습니다.'],
+          ['종류를 고르고 나눈 이야기를 적습니다', '여러 공정이 있으면 어디에서 했는지도 고릅니다.'],
+          ['무엇이 달라졌는지 적습니다', '선택 칸이지만, 보고할 때 가장 힘이 되는 내용입니다. 나중에 [내용 보태기]로 적어도 됩니다.']
+        ])}`);
+
+      const stops = card('잘 멈춘 순간 남기는 법', `
+        <p class="t-sm">일정에 쫓기면서도 위험을 알아채고 작업을 멈춘 일입니다. 멈춘 사람을 칭찬하고 다른 곳에도 알리기 위한 기록입니다.</p>
+        ${points([
+          '점검이나 신고에서 <strong>[지금 멈추기]</strong>를 누르면 저절로 기록됩니다. 다시 적지 않아도 됩니다.',
+          '조치 완료 때 적은 내용도 함께 붙습니다.',
+          '화면 없이 현장에서 바로 멈춘 일은 <strong>[+ 잘 멈춘 순간]</strong>으로 남깁니다.',
+          '무엇을 보고 멈췄나, 어떻게 고쳤나, 다시 생기지 않게 무엇을 바꿨나의 세 가지를 적으면 좋은 보고가 됩니다.'
+        ])}`);
+
+      const best = card('대표 내용 고르는 법', `
+        <p class="t-sm">건수보다 내용이 중요합니다. 건수가 적은 곳은 잘 정리한 1건으로 보고하면 됩니다.</p>
+        ${steps([
+          ['[한눈에 보기 > 실적 현황]에서 부서나 공정 이름을 누릅니다', '공정이 하나인 부서는 [기록 모두 보기]를 누릅니다. 그달의 안전코칭과 잘 멈춘 순간이 모두 나옵니다.'],
+          ['보고할 기록을 누르고 [내용 보태기]로 다듬습니다', '현장을 모르는 사람도 떠올릴 수 있게, 본 것과 고친 것과 달라진 점을 적습니다.'],
+          ['[이달의 대표 내용으로 정하기]를 누릅니다', '부서마다 한 달에 하나입니다. 다른 기록을 고르면 바뀝니다. 공장과 본부 화면에는 가장 최근에 고른 내용이 올라가고, 한 장 보고에도 인쇄됩니다.', '고르지 않으면 가장 자세히 적힌 기록이 대신 보입니다.']
+        ])}`);
+
+      const worker = card('현장 작업자가 하는 일', steps([
+        ['로그인', '공장과 부서를 고르고 비밀번호를 넣습니다.', '첫 화면은 [오늘 할 일]입니다. 남은 점검, 고쳐야 할 것, 신고한 것의 결과가 한 화면에 나옵니다.'],
+        ['[점검 시작]을 누릅니다', '확인하지 않은 항목부터 열립니다. [점검자 이름 적기]에 이름을 한 번 적어 두면 이 기기에서 계속 씁니다.', '휴대폰에서는 누른 항목 바로 아래에 점검표가 펼쳐집니다.'],
+        ['질문을 보고 현장을 확인합니다', '이상이 없으면 <strong>[아니요, 이상 없음]</strong>을 누릅니다.', '모두 확인했고 이상이 없으면 <strong>[모두 봤고 이상 없어요]</strong>를 한 번만 누르면 됩니다.', '한 항목이 끝나면 다음 항목이 저절로 열립니다.', '최근에 이상이 있던 항목은 하나씩 눌러 확인합니다.'],
+        ['이상이 있으면 [예, 이상 있음]을 누릅니다', '무엇을 봤는지, 누가 고칠지 적습니다. 비워 두어도 신고됩니다.', '사람이 크게 다칠 수 있으면 <strong>[지금 멈추기]</strong>, 작업은 할 수 있지만 고쳐야 하면 <strong>[고쳐야 해요]</strong>와 기한을 고릅니다.', '누구든 멈출 수 있습니다. 멈춘 사람에게 책임을 묻지 않습니다.'],
+        ['점검표에 없는 위험은 [위험을 봤어요]로 신고합니다', '[오늘 할 일]의 [위험을 봤어요 · 신고하기]를 누르고, 목록에 없으면 "목록에 없는 위험"을 고른 뒤 본 것을 적습니다.'],
+        ['고친 뒤에는 [조치 완료]를 누릅니다', '<strong>완전히 고쳤어요</strong>: 무엇을 했는지와 확인한 사람을 적으면 풀립니다. 이상이 있던 질문은 다시 확인합니다.', '<strong>임시로 막았어요</strong>: STOP은 FIX로 바뀌고, 완전히 고칠 기한이 새로 잡힙니다.'],
+        ['불편한 점은 [안전하게 일하는 데 막히는 점]에 적습니다', '점검 항목의 [자세히 보기]에 있습니다. 공장장 화면에 그대로 올라가고, 해결되면 기록이 남습니다.']
+      ]));
+
+      const deptHead = card('운영부서장이 하는 일', steps([
+        ['매일: [오늘 할 일]을 봅니다', '남은 점검 수와 고쳐야 할 것을 확인합니다.', '<strong>담당 미정</strong>인 것은 [담당 · 기한]을 눌러 담당과 기한을 정합니다. 기한을 미루면 이유와 횟수가 남습니다.', '개선 예정일이 지난 대책은 눌러서 마쳤는지 확인하고, 아니면 새 예정일을 정합니다.'],
+        ['매주: [한눈에 보기]에서 실적 현황을 봅니다', '우리 부서의 안전코칭과 잘 멈춘 순간의 건수, 최근 6개월 흐름, 대표 내용이 나옵니다. 위쪽에서 달을 바꿀 수 있습니다.'],
+        ['매달: 대표 내용을 하나 고릅니다', '공장장과 경영진은 이 내용을 봅니다. 아래 "대표 내용 고르는 법"을 참고하세요.'],
+        ['점검 항목을 다듬습니다', '[점검 > 자세히 보기]에서 현장과 맞지 않는 질문을 고치거나 더합니다. 삭제는 공장 총괄, SHE팀, 본부 계정에서 합니다.', '지금 하고 있는 안전조치가 [잘 됨]인지 [보완 필요]인지 표시합니다. 보완 필요는 고쳐야 할 것에 올라갑니다.'],
+        ['TBM 화면을 쓰는 곳', '[TBM]에서 오늘 할 작업을 고르고 STOP 기준과 안전작업방법을 5분 동안 함께 읽습니다. [일지 미리보기 · 출력]으로 A4 일지를 인쇄합니다.']
+      ]));
+
+      const plantHead = card('공장장이 하는 일', steps([
+        ['회의 첫 10분에 [한눈에 보기]를 엽니다', '맨 위 색 상자가 결론입니다. 빨강은 멈춘 작업이나 기한이 지난 조치가 있다는 뜻, 주황은 급하지는 않지만 남은 일이 있다는 뜻, 초록은 이상이 없다는 뜻입니다.'],
+        ['실적 현황을 봅니다', '재해 건수 같은 후행지표보다 안전코칭과 잘 멈춘 순간을 먼저 봅니다.', '부서 이름을 누르면 그 부서의 기록과 대표 내용이 나옵니다.', '건수가 적은 부서에는 대표 내용 1건을 자세히 설명해 달라고 합니다.'],
+        ['[먼저 챙길 것]을 정리합니다', '멈춘 작업, 기한이 지난 조치 순서로 나옵니다. 담당이 없거나 여러 번 미룬 것부터 담당과 기한을 정합니다.'],
+        ['[현장이 막힌다고 한 것]을 하나 이상 풀어 줍니다', '발판, 공구, 일정처럼 공장장이 정하면 바로 풀리는 것을 고릅니다. 풀었으면 [해결했어요]를 눌러 어떻게 했는지 적습니다.'],
+        ['현장을 30분 돌며 듣습니다', '지적 목록 대신 "오늘 안전하게 일하는 데 막히는 것이 무엇입니까?"를 묻고, 들은 것은 [+ 안전코칭]으로 남깁니다.'],
+        ['[한 장 보고 인쇄]로 경영진께 보고합니다', '결론, 실적과 대표 내용, 먼저 챙길 것이 A4 한 장에 나옵니다. PDF로도 저장할 수 있습니다.']
+      ])) + card('멈췄다는 보고를 받았을 때', steps([
+        ['"알려줘서 고맙습니다"', '이유를 따지기 전에 먼저 감사합니다. 기록에 [고마워요]도 눌러 주세요.'],
+        ['"지금 멈춥시다"', '늦어지는 일정은 공장장이 책임진다고 말합니다.'],
+        ['"우리가 놓친 것이 무엇입니까?"', '사람이 아니라 막힌 환경을 찾습니다.']
+      ]));
+
+      const hq = card('본부와 경영진이 보는 법', steps([
+        ['[한눈에 보기]를 엽니다', '맨 위 색 상자가 8개 공장 전체의 결론입니다.'],
+        ['[실적 현황]에서 공장별 실적을 봅니다', '안전코칭과 잘 멈춘 순간의 건수, 지난달과 비교한 값, 최근 6개월 흐름, 공장마다의 대표 내용이 나옵니다.', '공장 이름을 누르면 그 공장의 기록이 모두 나옵니다. 위쪽에서 달을 바꾸거나 전체 기간을 볼 수 있습니다.', '공장은 늘 같은 순서로 나옵니다. 건수가 적은 공장은 대표 내용을 중심으로 보고를 받습니다.'],
+        ['숫자 여섯 개를 봅니다', '<strong>멈춘 작업</strong>: 지금 STOP인 것', '<strong>기한 지난 조치</strong>: 고치기로 한 날이 지난 것', '<strong>오늘 점검</strong>: 매일 점검할 항목 중 오늘 확인한 비율', '<strong>이번 달 고친 것</strong>: 조치 완료로 기록한 건수', '<strong>고치는 데 걸린 시간</strong>: 신고부터 조치 완료까지의 최근 30일 평균', '<strong>되풀이되는 전조</strong>: 30일 안에 2번 이상 이상이 나온 질문'],
+        ['공장 하나를 자세히 봅니다', '[공장별]에서 공장을 누르면 부서별, 부서를 누르면 공정별로 들어갑니다. 위쪽 선택 상자에서 바로 골라도 됩니다.'],
+        ['[한 장 보고 인쇄]를 누릅니다', '보고 있는 범위 그대로 A4 한 장이 됩니다. 공장을 고른 뒤 누르면 그 공장의 보고가 됩니다.'],
+        ['[기록]에서 내용을 찾아봅니다', '안전코칭, 잘 멈춘 순간, 조치한 것을 달마다 볼 수 있습니다. 공정 등록과 백업은 이 화면 맨 아래의 [관리]에 있습니다.'],
+        ['공장에 이렇게 물어봐 주세요', '"이번 달 대표 내용을 설명해 주십시오."', '"기한이 지난 조치를 끝내려면 본부가 무엇을 지원하면 됩니까?"']
+      ]));
+
+      const manage = card('관리자(SHE팀 · 공장 총괄 · 본부)가 하는 일', '<p class="t-sm">SHE팀은 위쪽 [관리] 탭에서, 본부와 공장 총괄은 [기록] 화면 맨 아래의 [관리]에서 시작합니다.</p>' + steps([
+        ['공정 등록: [관리 > 공정 등록 · 백업]', '등록할 공장과 부서를 고릅니다.', '엑셀 위험성평가 표를 복사해 왼쪽 칸에 붙여넣거나 파일을 올리고 [엑셀 → JSON 변환]을 누릅니다.', '오른쪽 결과를 확인하고 [JSON 공정 등록]을 누릅니다. 강도 4점 항목이 점검 목록이 되고, 사망사고 사례에서 뽑은 전조 질문이 붙습니다.'],
+        ['강도 확인: [관리 > 강도 확인]', '기준은 1점 휴업 없음, 2점 휴업 1개월 미만, 3점 휴업 1개월 이상, 4점 사망재해입니다.', '4점이 너무 높은 항목(포장설비나 일반 컨베이어 끼임, 온수 화상 등)은 내려서 점검 목록에서 뺍니다. 뺀 항목은 복원할 수 있습니다.', '낮게 적힌 치명 위험(승강기 추락, 로보타이저 끼임, 탱크로리 충돌 등)은 [4점 상향]으로 넣습니다.'],
+        ['부서 관리: [관리 > 부서 관리]', '부서 이름을 바꾸거나 더하고 뺍니다. 부서를 빼면 그 부서의 공정과 기록은 첫 번째 부서로 옮겨집니다.'],
+        ['백업: [관리 > 공정 등록 · 백업]', '[전체 일괄 백업]으로 파일을 받아 둡니다. 달에 한 번, 그리고 공정을 크게 바꾸기 전에 받아 두면 안전합니다.', '복원할 때 합치기와 바꾸기를 잘 구분하세요. 바꾸기는 지금 있는 데이터를 대신합니다.'],
+        ['삭제', '공정, 전조, 실적 기록은 관리자 계정에서만 지울 수 있고 되돌릴 수 없습니다.']
+      ])) + card('매일 점검과 월 1회 점검 나누기', `
+        <p class="t-sm">강도 4점 수백 건을 매일 보면 형식적인 점검이 됩니다. 공정마다 매일 볼 것은 5~10개로 줄이고, 나머지는 월 1회 확인합니다.</p>
+        ${table(['구분', '매일 점검 (1군 핵심 전조)', '월 1회 점검 (2군 상시 유지)'], [
+          ['고르는 기준', '하나라도 해당하면 매일 봅니다.<br>1. 방호장치가 없거나 우회할 수 있거나 임시조치 중인가?<br>2. 청소, 이물 제거, CIP, 정비 같은 비정형 작업이 있는가?<br>3. 최근 1년 안에 아차사고, 반복 고장, 지적이 있었는가?', '세 가지 모두 아닌 항목입니다. 고정 덮개, 난간, 인터록이 완전해서 평소 운전 중에 사람이 접근할 일이 없는 항목이 여기에 듭니다.'],
+          ['확인 방법', '매일 작업 전과 작업 중에 전조를 확인합니다.', '정기 설비점검 때 방호장치가 그대로인지 봅니다.'],
+          ['바꾸기', '완전히 고친 뒤 [자세히 보기 > 월 1회 점검으로 바꾸기]를 누릅니다. STOP이나 FIX 중에는 바꿀 수 없습니다.', 'STOP이나 FIX가 되면 저절로 매일 점검으로 올라옵니다.']
+        ])}
+        <p class="t-sm">지게차·화물차 충돌, 호이스트·톤백 낙하, 승강기 추락, 배전반·콘센트 화재, 사다리·개구부 추락처럼 여러 공정에 되풀이되는 위험은 공정마다 따로 점검하지 말고 공장 공통 기준 하나로 관리합니다.</p>`);
+
+      const culture = card('왜 SIF를 따로 관리하나요?', points([
+        '작은 사고를 줄이는 것만으로는 사망·중상 사고를 막을 수 없습니다.',
+        '추락, 끼임, 감전, 압력, 화학물질, 차량처럼 큰 힘이 걸린 위험은 드물어도 방호가 한 번 무너지면 바로 큰 사고가 됩니다.',
+        '그래서 고위험 요인만 따로 떼어 사고가 나기 전의 징조, 곧 전조에서 찾아 막습니다.'
+      ])) + card('사람을 탓하지 않습니다', points([
+        '지적과 처벌 위주로 가면 현장이 위험을 숨깁니다.',
+        '"왜 규정을 어겼나?" 대신 <strong>"왜 그렇게 할 수밖에 없었나?"</strong>를 묻습니다.',
+        '발판, 전용 공구, 동선, 일정 압박처럼 안전한 선택을 막는 걸림돌을 없앱니다.'
+      ])) + card('무엇으로 실적을 보나요?', `
+        ${table(['', '후행지표', '선행지표'], [
+          ['예시', '종합재해지수, 재해 건수', '안전코칭, 잘 멈춘 순간'],
+          ['알 수 있는 것', '이미 일어난 일', '사고를 막기 위해 지금 하는 일'],
+          ['보는 법', '결과를 확인', '건수와 대표 내용을 함께 확인']
+        ])}
+        <p class="t-sm">건수만 채운 기록보다 현장이 실제로 달라진 1건이 좋은 실적입니다.</p>`);
+
+      const faq = card('자주 묻는 것', qa([
+        ['STOP이 풀리지 않아요', '[조치 완료]를 눌러 무엇을 했는지와 확인한 사람을 적어야 풀립니다. "아니요, 이상 없음"을 눌러도 같은 창이 열립니다.'],
+        ['어제 점검했는데 다시 점검 전이에요', '매일 점검은 날짜가 바뀌면 새로 시작합니다. 월 1회 점검은 30일 동안 유지됩니다.'],
+        ['다른 PC에서 적은 것이 안 보여요', '화면 위에 "실시간 공유 중"이 보이는지 확인하고 새로고침하세요. 연결이 끊겨 있으면 다시 연결될 때 자동으로 보냅니다.'],
+        ['삭제 버튼이 없어요', '부서 계정에는 삭제가 없습니다. 공장 총괄이나 SHE팀에 요청하세요.'],
+        ['잘못 적었어요', '실적 기록은 눌러서 [내용 보태기]로 고칠 수 있습니다. 신고는 [조치 완료]에 잘못 신고했다고 적어 닫습니다.']
+      ]));
+
       const body = {
-        dept: `
-          <div class="card stack-sm"><h3 class="t-lg t-xbold">현장에서는 하루 두 가지</h3>
-          ${steps([
-            ['전조 점검', '질문을 보고 이상이 없으면 초록 버튼을 누릅니다. 끝나면 다음 항목이 저절로 열립니다.'],
-            ['이상이 있으면 신고', '크게 다칠 수 있으면 <strong>지금 멈추기</strong>, 아니면 <strong>고쳐야 해요</strong>를 누릅니다. 고친 뒤에는 무엇을 했는지 적고 <strong>조치 완료</strong>를 누릅니다.']
-          ])}</div>
-          ${colors}
-          <div class="card stack-sm"><h3 class="t-md t-xbold">부서장은 이것만 더</h3>
-          ${steps([
-            ['담당 정하기', '고쳐야 할 것마다 담당과 기한을 정합니다. 기한을 미루면 이유와 횟수가 남습니다.'],
-            ['예정일이 지난 대책 정리', '첫 화면에 나온 대책을 마쳤는지 확인하고, 아니면 새 예정일을 정합니다.']
-          ])}</div>`,
-        plant: `
-          <div class="card stack-sm"><h3 class="t-lg t-xbold">공장장은 회의 첫 10분에</h3>
-          ${steps([
-            ['맨 위 색 상자를 봅니다', '빨강이면 멈춘 작업이나 기한이 지난 조치가 있다는 뜻입니다.'],
-            ['먼저 챙길 것을 정리합니다', '담당이 없거나 여러 번 미룬 것부터 담당과 기한을 정합니다.'],
-            ['현장이 막힌다고 한 것을 하나 풀어 줍니다', '발판, 공구, 일정처럼 공장장이 결정하면 바로 풀리는 것을 고릅니다.']
-          ])}</div>
-          <div class="card stack-sm"><h3 class="t-md t-xbold">멈췄다는 보고를 받으면 이렇게 말해 주세요</h3>
-          ${steps([
-            ['"알려줘서 고맙습니다"', '이유를 따지기 전에 먼저 감사합니다.'],
-            ['"지금 멈춥시다"', '늦어지는 일정은 공장장이 책임집니다.'],
-            ['"우리가 놓친 것이 무엇입니까?"', '사람이 아니라 막힌 환경을 찾습니다.']
-          ])}
-          <p class="t-sm t-muted">멈춘 횟수나 신고 건수로 부서를 줄 세우지 마세요. 신고가 숨게 됩니다.</p></div>
-          ${colors}`,
-        hq: `
-          <div class="card stack-sm"><h3 class="t-lg t-xbold">본부와 경영진은 한 화면으로</h3>
-          ${steps([
-            ['한눈에 보기', '색 상자 한 줄이 지금의 결론입니다. 공장 이름을 누르면 그 공장만 볼 수 있습니다.'],
-            ['한 장 보고 인쇄', '같은 내용을 A4 한 장으로 인쇄하거나 PDF로 저장합니다.'],
-            ['물어볼 것은 하나', '"기한이 지난 조치를 끝내려면 무엇을 지원하면 됩니까?"']
-          ])}</div>
-          ${colors}`,
-        manage: `
-          <div class="card stack-sm"><h3 class="t-lg t-xbold">관리자는 처음 한 번</h3>
-          ${steps([
-            ['공정 등록', '[관리 > 공정 등록]에 엑셀 위험성평가 표를 붙여넣고 변환한 뒤 등록합니다. 강도 4점이 점검 목록이 됩니다.'],
-            ['강도 확인', '점수가 너무 높거나 낮게 적힌 항목을 바로잡습니다.'],
-            ['매일 볼 것은 5~10개로', '방호장치가 완전하고 사람이 접근할 일이 없는 항목은 점검표의 [자세히 보기]에서 월 1회 점검으로 바꿉니다. 이상이 생기면 저절로 매일 점검으로 돌아옵니다.']
-          ])}</div>`,
-        culture: `
-          <div class="card stack-sm"><h3 class="t-lg t-xbold">왜 SIF를 따로 관리하나요?</h3>
-          <p class="t-sm">작은 사고를 줄이는 것만으로는 사망·중상 사고를 막을 수 없습니다. 드물더라도 추락, 끼임, 감전, 충돌처럼 큰 힘이 걸린 위험은 방호가 한 번 무너지면 바로 큰 사고가 됩니다. 그래서 전조 단계에서 찾아 막습니다.</p>
-          <p class="t-sm">"왜 규정을 어겼나?" 대신 <strong>"왜 그렇게 할 수밖에 없었나?"</strong>를 묻습니다.</p></div>
-          <div class="card stack-sm"><h3 class="t-lg t-xbold">안전코칭 두 가지</h3>
-          ${steps([
-            ['PBS코칭', '안전하게 일하는 데 막히는 것이 무엇인지 묻고, 발판이나 공구, 동선을 함께 해결합니다.'],
-            ['안전개입', '비난하지 않고 10초 안에 말합니다. "난간 고리가 풀려 있어요. 떨어지면 크게 다칠 수 있어요. 잠그고 같이 합시다."']
-          ])}
-          <p class="t-sm t-muted">[기록] 화면의 [+ 안전코칭]에서 한 줄로 남깁니다.</p></div>`
+        dept: worker + states + stops + coaching + faq,
+        head: deptHead + best + coaching + stops + states + faq,
+        plant: plantHead + best + coaching + stops + states + faq,
+        hq: hq + best + states + faq,
+        manage: manage + states + faq,
+        culture: culture + coaching + stops
       };
+      const tab = (id, label) => `<button onclick="setGuideSubSection('${id}')" class="chip ${sec === id ? 'on' : ''}">${label}</button>`;
       return `
         <div class="stack narrow">
-          <h2 class="t-xl t-xbold">사용법</h2>
-          <div class="chip-row">${tab('dept', '현장 · 부서장')}${tab('plant', '공장장')}${tab('hq', '본부 · 경영진')}${tab('manage', '관리자')}${tab('culture', 'SIF 안전문화')}</div>
+          <div><h2 class="t-xl t-xbold">사용법</h2><p class="t-sm t-muted">내 역할을 누르면 하는 일이 순서대로 나옵니다.</p></div>
+          <div class="chip-row">${tab('dept', '현장 작업자')}${tab('head', '운영부서장')}${tab('plant', '공장장')}${tab('hq', '본부 · 경영진')}${tab('manage', '관리자')}${tab('culture', 'SIF 안전문화')}</div>
           ${body[sec] || body.dept}
         </div>`;
     }
@@ -6439,6 +6711,7 @@
         if (!main) return;
         if (activeTab === 'audit') main.innerHTML = renderAuditTab();
         else if (activeTab === 'manage') main.innerHTML = renderManageTab();
+        else if (activeTab === 'overview') main.innerHTML = renderOverview();
         else if (activeTab === 'records') main.innerHTML = renderRecordsTab();
         else if (activeTab === 'master') main.innerHTML = renderSifMasterTab();
         else if (activeTab === 'tbm') main.innerHTML = renderTbmTab();
