@@ -319,8 +319,15 @@
     .perf-bars i { width: 100%; background: #0067d1; border-radius: 3px 3px 0 0; }
     .perf-best { display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left; background: #f2fbf7; border: 1px solid #b7e6d2; border-radius: 10px; padding: 14px 16px; }
     .perf-best:hover { border-color: #059669; }
-    .perf-row { display: grid; grid-template-columns: 120px 100px 120px minmax(0, 1fr) 16px; align-items: center; gap: 10px; text-align: left; background: none; border: none; border-top: 1px solid #eef0f3; padding: 12px 4px; }
-    .perf-row:hover { background: #f7f9fb; }
+    .perf-row { display: grid; width: 100%; grid-template-columns: 116px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) 16px; align-items: center; gap: 10px; text-align: left; background: none; border: none; border-top: 1px solid #eef0f3; padding: 12px 4px; }
+    button.perf-row:hover { background: #f7f9fb; }
+    .perf-head { border-top: none; padding: 4px; font-size: 13px; font-weight: 700; color: #566070; }
+    .perf-cell { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 16px; }
+    .perf-cell em { display: none; font-style: normal; font-size: 13px; }
+    .perf-cell b { min-width: 40px; }
+    .perf-track { flex: 1; height: 16px; background: #eef1f4; border-radius: 4px; overflow: hidden; }
+    .perf-track i { display: block; height: 100%; background: #0067d1; border-radius: 4px; }
+    .perf-cell.stop i, .perf-bars.stop i { background: #059669; }
     .perf-text { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
     .guide-points { padding-left: 18px; font-size: 14px; display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
     .scroll-x { overflow-x: auto; }
@@ -345,8 +352,9 @@
       #processSelect { order: 1; }
       .grid-2.keep-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-      .perf-row { grid-template-columns: 1fr 1fr; row-gap: 4px; }
-      .perf-row > :first-child, .perf-row > .perf-text { grid-column: 1 / -1; }
+      .perf-row { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
+      .perf-row.perf-head { display: none; }
+      .perf-cell em { display: block; width: 84px; flex-shrink: 0; }
       .perf-row > :last-child { display: none; }
       .perf-tile { padding: 12px 10px; }
       .perf-bars { gap: 2px; font-size: 10.5px; }
@@ -2199,7 +2207,7 @@
       if (!proc) return { overrated: [], review: [], underrated: [], total: 0 };
       const overrated = [];
       const review = [];
-      (proc.sifList || []).forEach(sif => {
+      (proc.sifList || []).filter(sif => !isFieldReport(sif)).forEach(sif => {
         const res = detectOverratedSeverity({
           위험분류: sif.category,
           위험발생상황및결과: sif.situation,
@@ -2428,7 +2436,7 @@
           ` : `
             <div class="flex-between" style="padding-top:8px; border-top:1px solid #e5e8eb;">
               <span class="t-xs t-muted">공장별 부서명 변경 · 생성 · 삭제</span>
-              <button onclick="closeModal(); openDeptManagerModal('${switchPlantId}');" class="btn btn-xs btn-light">공장별 부서 관리</button>
+              <button onclick="closeModal(); openDeptManagerModal('${switchPlantId}');" class="btn btn-xs btn-light">부서 관리</button>
             </div>
           `}
 
@@ -2616,7 +2624,7 @@
           ...(isManagerRole() ? [{ id: 'manage', label: '관리' }] : [])
         ];
         tabBarEl.innerHTML = tabs.map(t => {
-          const on = activeTab === t.id || (t.id === (isOverviewUser() ? 'records' : 'manage') && inManage);
+          const on = activeTab === t.id || (t.id === (isOverviewUser() ? 'records' : 'manage') && inManage && (activeTab === 'manage' || manageFrom === 'manage')) || (t.id === 'dashboard' && ['audit', 'data'].includes(activeTab) && manageFrom === 'dashboard');
           return `<button type="button" class="tab-btn ${on ? 'active' : ''}" data-tab="${t.id}" onclick="switchTab('${t.id}')">${t.label}</button>`;
         }).join('');
       }
@@ -2637,8 +2645,12 @@
     }
 
     const MANAGE_TABS = ['manage', 'audit', 'data'];
+    let manageFrom = 'manage';
     function switchTab(tab) {
       if (tab !== 'tbm') stopTbmTimer();
+      // 등록·강도 확인에서 공정 하나를 골랐더라도 첫 화면은 공장 전체로 돌아간다.
+      if (tab === 'dashboard' && ['audit', 'data'].includes(activeTab)) selectedProcessId = '__ALL__';
+      if (['audit', 'data'].includes(tab) && !['audit', 'data'].includes(activeTab)) manageFrom = activeTab === 'dashboard' ? 'dashboard' : 'manage';
       const blocked = isManagerRole() ? [] : MANAGE_TABS;
       activeTab = (isOverviewUser() ? ['master', 'tbm'] : blocked).includes(tab) ? 'dashboard' : tab;
       // 부서의 첫 화면과 한눈에 보기는 늘 부서 전체에서 시작한다.
@@ -2980,7 +2992,7 @@
     function openReportModal(procId = '', sifId = '', pIdx = null) {
       const procs = homeProcesses();
       if (!procs.length) {
-        showToast('등록된 공정이 없어 신고할 수 없습니다. 관리자에게 공정 등록을 요청해 주세요.', 'warn');
+        showToast('등록된 공정이 없어 신고할 수 없습니다. 공장 총괄에게 위험성평가 등록을 요청해 주세요.', 'warn');
         return;
       }
       const { proc, sif } = findSif(procId, sifId);
@@ -3347,6 +3359,14 @@
     }
 
     // ==================== 9. 탭 1: 강도 오입력 감지 탭 ====================
+    // 공정마다 다시 볼 건수를 함께 보여 줘서 어디를 열어야 하는지 바로 알게 한다.
+    function renderAuditProcessPicker(proc) {
+      const plantId = proc.plantId;
+      const procs = getVisibleProcesses().filter(p => !isHQUser() || getCurrentContextPlantId() === 'ALL' || p.plantId === plantId);
+      if (procs.length < 2) return '';
+      return `<div class="chip-row">${procs.map(p => `<button onclick="onProcessChange('${p.id}')" class="chip ${p.id === proc.id ? 'on' : ''}">${isHQUser() ? `${escapeHtml(getPlantName(p.plantId))} · ` : ''}${escapeHtml(p.name)} ${getProcessAuditCounts(p).total}건</button>`).join('')}</div>`;
+    }
+
     function renderAuditTab() {
       const proc = getActiveProcess();
       if (!proc) {
@@ -3358,27 +3378,27 @@
       return `
         <div class="stack">
           ${manageBackHtml()}
-          ${renderSingleProcessNoticeBar(proc)}
+          ${renderAuditProcessPicker(proc)}
 
           <div class="card flex-between">
             <div>
-              <div class="t-md t-xbold">강도 오입력 감지 · ${escapeHtml(proc.name)}</div>
+              <div class="t-md t-xbold">강도 확인 (오입력 감지) · ${escapeHtml(proc.name)}</div>
               <div class="t-xs t-muted" style="margin-top:3px;">
                 당사 강도 기준: 1점(휴업 없음) · 2점(휴업 1월 미만) · 3점(휴업 1월 이상) · <strong>4점(사망재해=SIF)</strong>
               </div>
             </div>
             <div class="flex-center">
-              <span class="badge badge-over">과대 ${audit.overrated.length}</span>
-              <span class="badge badge-rev">검토 보류 ${audit.review.length}</span>
-              <span class="badge badge-under">과소 선정 ${audit.underrated.length}</span>
+              <span class="badge badge-over">너무 높음 ${audit.overrated.length}</span>
+              <span class="badge badge-rev">판단 필요 ${audit.review.length}</span>
+              <span class="badge badge-under">너무 낮음 ${audit.underrated.length}</span>
             </div>
           </div>
 
           <!-- 1. 과대 입력 및 판단 보류 검토 -->
           <div class="card stack">
-            <h3 class="t-md t-xbold">1. 강도 4점(사망재해) 과대 입력 및 판단 보류 검토 (${audit.overrated.length + audit.review.length}건)</h3>
+            <h3 class="t-md t-xbold">1. 4점이 너무 높아 보이는 항목 (${audit.overrated.length + audit.review.length}건)</h3>
             ${(audit.overrated.length + audit.review.length) === 0 ? `
-              <div class="banner-ok t-sm">현재 공정에서 강도 4점 과대 입력 또는 검토 보류 항목이 없습니다.</div>
+              <div class="banner-ok t-sm">다시 볼 항목이 없습니다.</div>
             ` : `
               <div class="stack-sm">
                 ${[...audit.overrated, ...audit.review].map(({ sif, info }) => `
@@ -3394,8 +3414,8 @@
                       <div class="t-xs t-muted" style="margin-top:3px;">${escapeHtml(info.reason)}</div>
                     </div>
                     <div class="flex-center">
-                      <button onclick="confirmKeepSeverity4('${sif.sifId}')" class="btn btn-ok-soft btn-sm">4점 유지</button>
-                      <button onclick="openDowngradeDeleteModal('${sif.sifId}', ${typeof info.suggested === 'number' ? info.suggested : 3})" class="btn btn-danger-soft btn-sm">항목 삭제</button>
+                      <button onclick="confirmKeepSeverity4('${sif.sifId}')" class="btn btn-ok-soft btn-sm">4점이 맞아요</button>
+                      <button onclick="openDowngradeDeleteModal('${sif.sifId}', ${typeof info.suggested === 'number' ? info.suggested : 3})" class="btn btn-danger-soft btn-sm">점수 낮추기</button>
                     </div>
                   </div>
                 `).join('')}
@@ -3406,11 +3426,11 @@
           <!-- 2. 과소 입력 감지 및 SIF 반영 -->
           <div class="card stack">
             <div class="flex-between">
-              <h3 class="t-md t-xbold">2. 강도 과소 선정(1~3점) 치명 위험 감지 (${audit.underrated.length}건)</h3>
-              ${audit.underrated.length > 0 ? `<button onclick="promoteAllUnderRated()" class="btn btn-primary btn-sm">일괄 4점(SIF) 반영</button>` : ''}
+              <h3 class="t-md t-xbold">2. 사망 위험인데 낮게 적힌 항목 (${audit.underrated.length}건)</h3>
+              ${audit.underrated.length > 0 ? `<button onclick="promoteAllUnderRated()" class="btn btn-primary btn-sm">모두 4점으로 올리기</button>` : ''}
             </div>
             ${audit.underrated.length === 0 ? `
-              <div class="banner-ok t-sm">강도 1~3점 항목 중 누락된 사망재해(4점) 위험이 없습니다.</div>
+              <div class="banner-ok t-sm">다시 볼 항목이 없습니다.</div>
             ` : `
               <div class="stack-sm">
                 ${audit.underrated.map(u => `
@@ -3425,8 +3445,8 @@
                       <div class="t-xs t-muted" style="margin-top:3px;">${escapeHtml(u.info.reason)}</div>
                     </div>
                     <div class="flex-center">
-                      <button onclick="promoteRawToSif(${u.sIdx}, ${u.hIdx})" class="btn btn-primary btn-sm">4점 상향 · SIF 반영</button>
-                      <button onclick="dismissUnderRated(${u.sIdx}, ${u.hIdx})" class="btn btn-light btn-sm">현행 유지</button>
+                      <button onclick="promoteRawToSif(${u.sIdx}, ${u.hIdx})" class="btn btn-primary btn-sm">4점으로 올리기</button>
+                      <button onclick="dismissUnderRated(${u.sIdx}, ${u.hIdx})" class="btn btn-light btn-sm">그대로 두기</button>
                     </div>
                   </div>
                 `).join('')}
@@ -3437,8 +3457,8 @@
           <!-- 3. 삭제된 과대 입력 이력 및 복원 -->
           <div class="card stack-sm">
             <div class="flex-between">
-              <h3 class="t-sm t-xbold">SIF 제외 항목 (${deletedList.length}건)</h3>
-              <span class="t-xs t-muted">원본 표에는 정정 강도(1~3점)로 유지되며 복원 가능</span>
+              <h3 class="t-sm t-xbold">점수를 낮춰 점검에서 뺀 항목 (${deletedList.length}건)</h3>
+              <span class="t-xs t-muted">[복원]을 누르면 4점으로 돌아옵니다</span>
             </div>
             ${deletedList.length === 0 ? `<p class="t-xs t-muted">제외된 항목이 없습니다.</p>` : `
               <div class="stack-sm">
@@ -3477,7 +3497,7 @@
       openModal(`
         <div class="stack">
           <div class="flex-between">
-            <h3 class="t-md t-bold t-danger">강도 오입력 항목 삭제 및 정정</h3>
+            <h3 class="t-md t-bold t-danger">점수 낮추기</h3>
             <button onclick="closeModal()" class="btn btn-xs btn-light">닫기</button>
           </div>
           <div class="card-soft">
@@ -3494,7 +3514,7 @@
           </div>
           <div class="flex-between" style="justify-content:flex-end;">
             <button onclick="closeModal()" class="btn btn-light">취소</button>
-            <button onclick="confirmDowngradeDelete('${sifId}')" class="btn btn-danger">삭제 및 강도 정정</button>
+            <button onclick="confirmDowngradeDelete('${sifId}')" class="btn btn-danger">점수를 낮추고 점검에서 빼기</button>
           </div>
         </div>
       `);
@@ -3860,14 +3880,33 @@
     const perfPlace = ref => [getPlantName(ref.plantId || 'sunchang'), getDeptName(ref.plantId || 'sunchang', ref.deptId || 'prod')].join(' ');
     const perfArgs = sc => `'${sc.plantId}', '${sc.deptId}', '${sc.procId}'`;
 
-    function perfTileHtml(label, count, prev, trend) {
+    function perfTileHtml(label, count, prev, trend, cls = '') {
       const max = Math.max(1, ...trend.map(t => t.n));
       return `
         <div class="perf-tile">
           <span class="t-sm t-bold">${label}</span>
           <strong>${count}건</strong>
           <span class="t-xs t-muted">${prev === null ? '전체 기간' : `지난달 ${prev}건`}</span>
-          <div class="perf-bars">${trend.map(t => `<div title="${t.month} ${t.n}건"><span>${t.n}</span><i style="height:${Math.round(t.n / max * 34) + 2}px;"></i><span class="t-muted">${Number(t.month.slice(5))}월</span></div>`).join('')}</div>
+          <div class="perf-bars ${cls}">${trend.map(t => `<div title="${t.month} ${t.n}건"><span>${t.n}</span><i style="height:${Math.round(t.n / max * 34) + 2}px;"></i><span class="t-muted">${Number(t.month.slice(5))}월</span></div>`).join('')}</div>
+        </div>`;
+    }
+
+    // 공장(부서)끼리 바로 비교되도록 두 지표를 같은 눈금의 막대로 나란히 놓는다.
+    function perfCompareHtml(rows, scope) {
+      const max = Math.max(1, ...rows.flatMap(r => [r.coaching.length, r.stops.length]));
+      const bar = (label, n, cls) => `
+        <span class="perf-cell ${cls}"><em>${label}</em><span class="perf-track"><i style="width:${n / max * 100}%;"></i></span><b class="${n ? '' : 't-muted'}">${n}건</b></span>`;
+      return `
+        <div class="perf-table">
+          <div class="perf-row perf-head"><span>${scope.plantId ? scope.deptId ? '공정' : '부서' : '공장'}</span><span>안전코칭</span><span>잘 멈춘 순간</span><span>대표 내용</span><span></span></div>
+          ${rows.map(r => `
+            <button onclick="openPerfList(${perfArgs(r.scope)})" class="perf-row">
+              <span class="t-md t-bold">${escapeHtml(r.name)}</span>
+              ${bar('안전코칭', r.coaching.length, '')}
+              ${bar('잘 멈춘 순간', r.stops.length, 'stop')}
+              <span class="perf-text t-sm ${r.best ? '' : 't-muted'}">${r.best ? escapeHtml(r.best.text) : '아직 기록 없음'}</span>
+              <span class="t-muted">›</span>
+            </button>`).join('')}
         </div>`;
     }
 
@@ -3896,22 +3935,13 @@
             <h3 class="t-lg t-xbold">실적 현황</h3>
             <div class="btn-row">${renderMonthSelectorHtml()}<button onclick="openCoachingModal()" class="btn btn-primary">+ 안전코칭</button><button onclick="openStopMomentModal()" class="btn btn-ok">+ 잘 멈춘 순간</button></div>
           </div>
+          ${rows.length ? perfCompareHtml(rows, scope) : ''}
           <div class="grid-2 keep-2">
             ${perfTileHtml('안전코칭', p.coaching.length, prev && prev.coaching.length, months.map(x => ({ month: x.month, n: x.p.coaching.length })))}
-            ${perfTileHtml('잘 멈춘 순간', p.stops.length, prev && prev.stops.length, months.map(x => ({ month: x.month, n: x.p.stops.length })))}
+            ${perfTileHtml('잘 멈춘 순간', p.stops.length, prev && prev.stops.length, months.map(x => ({ month: x.month, n: x.p.stops.length })), 'stop')}
           </div>
           ${p.best ? perfBestHtml(p.best, `${perfMonthLabel(month)} 대표 내용`) : `<p class="t-sm t-muted">${perfMonthLabel(month)} 기록이 아직 없습니다. 1건이라도 내용을 자세히 남겨 주세요.</p>`}
-          ${rows.length ? `
-            <div class="group-list">
-              ${rows.map(r => `
-                <button onclick="openPerfList(${perfArgs(r.scope)})" class="perf-row">
-                  <span class="t-md t-bold">${escapeHtml(r.name)}</span>
-                  <span class="t-sm">안전코칭 <strong>${r.coaching.length}</strong></span>
-                  <span class="t-sm">잘 멈춘 순간 <strong>${r.stops.length}</strong></span>
-                  <span class="perf-text t-sm ${r.best ? '' : 't-muted'}">${r.best ? escapeHtml(r.best.text) : '아직 기록 없음'}</span>
-                  <span class="t-muted">›</span>
-                </button>`).join('')}
-            </div>` : `<button onclick="openPerfList(${perfArgs(scope)})" class="btn btn-light">기록 모두 보기 · 대표 내용 고르기</button>`}
+          ${rows.length ? '' : `<button onclick="openPerfList(${perfArgs(scope)})" class="btn btn-light">기록 모두 보기 · 대표 내용 고르기</button>`}
         </div>`;
     }
 
@@ -4186,8 +4216,8 @@
 
     function emptyProcessHtml() {
       return `<div class="card empty-card"><strong>아직 등록된 공정이 없습니다.</strong><p class="t-sm t-muted">${isManagerRole()
-        ? '[관리]에서 위험성평가를 올리면 점검 목록이 자동으로 만들어집니다.</p><button onclick="switchTab(\'data\')" class="btn btn-primary">공정 등록하기</button>'
-        : '공장 총괄이나 SHE팀에 공정 등록을 요청해 주세요.</p>'}</div>`;
+        ? '위험성평가를 등록하면 점검 목록이 자동으로 만들어집니다.</p><button onclick="switchTab(\'data\')" class="btn btn-primary">위험성평가 등록</button>'
+        : '공장 총괄에게 위험성평가 등록을 요청해 주세요.</p>'}</div>`;
     }
 
     function progressBarHtml(rate) {
@@ -4316,12 +4346,18 @@
       };
     }
 
+    // 본부 화면에는 건별 목록이 없으므로 어느 공장(부서)인지 결론에 바로 적는다.
+    function redGroupsText(procs) {
+      const names = getOverviewGroups(procs).rows.filter(r => getScopeStatus(r.procs).key === 'red').map(r => escapeHtml(r.name));
+      return names.length ? `확인할 곳: ${names.join(', ')}` : '담당 부서에 조치 상황을 확인해 주세요.';
+    }
+
     function getVerdict(d) {
       if (!d.procs.length) return { key: 'none', head: '아직 등록된 공정이 없습니다.', body: '공정을 등록하면 현황이 나타납니다.' };
       const parts = [];
       if (d.stop.length) parts.push(`멈춘 작업 ${d.stop.length}건`);
       if (d.overdue.length) parts.push(`기한이 지난 조치 ${d.overdue.length}건`);
-      if (parts.length) return { key: 'red', head: `${parts.join(', ')}이 있습니다.`, body: '아래 목록부터 확인해 주세요.' };
+      if (parts.length) return { key: 'red', head: `${parts.join(', ')}이 있습니다.`, body: isHQUser() ? redGroupsText(d.procs) : '아래 [먼저 챙길 것]부터 확인해 주세요.' };
       const rest = [];
       if (d.open.length) rest.push(`조치 중 ${d.open.length}건(모두 기한 안)`);
       if (d.check.left) rest.push(`오늘 점검 ${d.check.left}건 남음`);
@@ -4386,6 +4422,18 @@
     let showAllDecisions = false;
     function toggleAllDecisions() { showAllDecisions = !showAllDecisions; renderApp(); }
 
+    // 공장 총괄이 위험성평가를 등록하고 강도를 고치는 입구
+    function renderRiskEntryHtml() {
+      const audit = getScopeProcesses().reduce((a, p) => a + getProcessAuditCounts(p).total, 0);
+      const item = (tab, title, desc, tag = '') => `
+        <button onclick="switchTab('${tab}')" class="list-btn"><span><strong class="t-md">${title}</strong><br><span class="t-sm t-muted">${desc}</span></span>${tag || '<span class="t-muted">›</span>'}</button>`;
+      return `
+        <div class="grid-2">
+          ${item('data', '위험성평가 등록', '엑셀 표를 붙여넣어 점검 목록을 만듭니다.')}
+          ${item('audit', '강도 확인', '잘못 적힌 강도 점수를 찾아 고칩니다.', audit ? `<span class="badge badge-fix">${audit}건</span>` : '')}
+        </div>`;
+    }
+
     function renderOverview() {
       const d = getOverviewData(homeProcesses());
       const v = getVerdict(d);
@@ -4394,7 +4442,8 @@
       const waiting = groups.rows.filter(r => !r.procs.length);
       const back = overviewBackTarget();
       const decisions = showAllDecisions ? d.open : d.open.slice(0, 3);
-      const top3 = d.repeated.length ? [] : extractTop3Precursors(d.procs);
+      const top3 = d.repeated.length || isOverviewUser() ? [] : extractTop3Precursors(d.procs);
+      const showPrecursors = d.repeated.length || !isOverviewUser();
       return `
         <div class="stack">
           <div class="flex-between">
@@ -4412,6 +4461,7 @@
             <div class="t-lg t-xbold">${v.head}</div>
             <div class="t-sm">${v.body}</div>
           </div>
+          ${isOverviewUser() && !isHQUser() ? renderRiskEntryHtml() : ''}
           ${renderPerfSection()}
           ${!d.procs.length ? emptyProcessHtml() : `
           <div class="metric-grid">
@@ -4419,7 +4469,7 @@
               <div class="metric ${m.bad ? 'bad' : ''}"><span class="t-sm t-bold">${m.label}</span><strong>${m.value}</strong><span class="t-xs t-muted">${m.note}</span></div>`).join('')}
           </div>
 
-          ${d.open.length ? `
+          ${d.open.length && !isHQUser() ? `
             <div class="stack-sm">
               <h3 class="t-md t-xbold">먼저 챙길 것</h3>
               <div class="grid-3">${decisions.map(r => issueCardHtml(r, { showPlace: true })).join('')}</div>
@@ -4428,7 +4478,7 @@
 
           ${active.length || waiting.length ? `
             <div class="card stack-sm">
-              <h3 class="t-md t-xbold">${groups.title}</h3>
+              <h3 class="t-md t-xbold">${groups.title} 점검과 조치</h3>
               <div class="group-list">
                 ${active.map(r => {
                   const st = getScopeStatus(r.procs), g = getDailyProgress(r.procs);
@@ -4441,10 +4491,10 @@
                     </button>`;
                 }).join('')}
               </div>
-              ${waiting.length ? `<p class="t-xs t-muted">공정 등록 전: ${waiting.map(r => escapeHtml(r.name)).join(', ')}</p>` : ''}
+              ${waiting.length ? `<p class="t-xs t-muted">위험성평가 등록 전: ${waiting.map(r => escapeHtml(r.name)).join(', ')}</p>` : ''}
             </div>` : ''}
 
-          <div class="grid-2">
+          <div class="${showPrecursors ? 'grid-2' : ''}">
             <div class="card stack-sm">
               <h3 class="t-md t-xbold">날짜별 점검률</h3>
               ${d.trend.length ? `
@@ -4452,14 +4502,14 @@
                   <div title="${t.date} ${t.rate}%"><span class="t-xs">${t.rate}</span><i style="height:${Math.max(2, t.rate * 0.7)}px;"></i><span class="t-xs t-muted">${Number(t.date.slice(8))}일</span></div>`).join('')}
                 </div>` : '<p class="t-sm t-muted">점검을 시작하면 날짜별로 쌓입니다.</p>'}
             </div>
-            <div class="card stack-sm">
+            ${showPrecursors ? `<div class="card stack-sm">
               <h3 class="t-md t-xbold">${d.repeated.length ? '되풀이되는 전조' : '이번 주 먼저 볼 전조'}</h3>
               ${(d.repeated.length ? d.repeated.slice(0, 3) : top3).map(r => `
                 <button ${isOverviewUser() ? 'disabled' : `onclick="jumpToSifFromModal('${r.proc.id}', '${r.sif.sifId}')"`} class="list-btn">
                   <span class="t-sm"><strong>${escapeHtml(r.prec.text)}</strong><br><span class="t-xs t-muted">${escapeHtml(r.proc.name)} · ${escapeHtml(sifTag(r.sif))}</span></span>
                   ${r.count ? `<span class="t-sm t-bold t-warn">${r.count}번</span>` : ''}
                 </button>`).join('') || '<p class="t-sm t-muted">표시할 전조가 없습니다.</p>'}
-            </div>
+            </div>` : ''}
           </div>
 
           ${d.plans.length ? `
@@ -4557,6 +4607,7 @@
 
           <table class="a4-table"><tr>${metrics.slice(0, 3).map(m => sheetMetricHtml(m)).join('')}</tr><tr>${metrics.slice(3).map(m => sheetMetricHtml(m)).join('')}</tr></table>
 
+          ${isHQUser() ? '' : `
           <h2 style="font-size:13px; margin-top:12px;">먼저 챙길 것${d.open.length > 3 ? ` (전체 ${d.open.length}건 중 3건)` : ''}</h2>
           <table class="a4-table">
             <thead><tr><th style="width:15%;">상태</th><th>내용</th><th style="width:22%;">장소</th><th style="width:14%;">담당</th></tr></thead>
@@ -4568,7 +4619,7 @@
                 <td style="text-align:center;">${escapeHtml(r.issue.owner || '미정')}</td>
               </tr>`).join('') : '<tr><td colspan="4" style="text-align:center;">없음</td></tr>'}
             </tbody>
-          </table>
+          </table>`}
 
           <h2 style="font-size:13px; margin-top:14px;">${Number(month.slice(5))}월에 고친 것 ${closed.length}건${closed.length > 2 ? ' (최근 2건)' : ''}</h2>
           <table class="a4-table"><tbody>${closed.length ? closed.slice(0, 2).map(r => `
@@ -4623,7 +4674,7 @@
             <h3 class="t-md t-xbold">조치한 것 ${closed.length}건</h3>
             <div class="stack-sm scroll-box">${closed.slice(0, 50).map(r => closedIssueRowHtml(r, true)).join('') || '<p class="t-sm t-muted">조치 완료 기록이 없습니다.</p>'}</div>
           </div>
-          ${isOverviewUser() ? `<button onclick="switchTab('manage')" class="list-btn"><span><strong class="t-md">관리</strong><br><span class="t-sm t-muted">공정 등록, 백업과 복원, 강도 확인, 부서 관리</span></span><span class="t-muted">›</span></button>` : ''}
+          ${isOverviewUser() ? `<button onclick="switchTab('manage')" class="list-btn"><span><strong class="t-md">관리</strong><br><span class="t-sm t-muted">위험성평가 등록, 강도 확인, 부서 관리, 백업</span></span><span class="t-muted">›</span></button>` : ''}
         </div>`;
     }
 
@@ -4638,8 +4689,8 @@
           ${isOverviewUser() ? manageBackHtml() : ''}
           <h2 class="t-xl t-xbold">관리</h2>
           <div class="grid-2">
-            ${item('공정 등록 · 백업', '위험성평가 엑셀로 점검 목록 만들기', "switchTab('data')")}
-            ${item(`강도 확인${audit ? ` ${audit}건` : ''}`, '강도 점수가 맞는지 다시 볼 항목', "switchTab('audit')")}
+            ${item('위험성평가 등록 · 백업', '엑셀 표를 붙여넣어 점검 목록 만들기', "switchTab('data')")}
+            ${item(`강도 확인${audit ? ` ${audit}건` : ''}`, '잘못 적힌 강도 점수를 찾아 고치기', "switchTab('audit')")}
             ${item('부서 관리', '부서 이름 바꾸기, 추가, 삭제', `openDeptManagerModal('${plant}')`)}
           </div>
           <div class="card stack-sm">
@@ -4662,7 +4713,7 @@
     }
 
     function manageBackHtml() {
-      const [tab, label] = activeTab === 'manage' ? ['records', '기록'] : ['manage', '관리'];
+      const [tab, label] = activeTab === 'manage' ? ['records', '기록'] : manageFrom === 'dashboard' ? ['dashboard', '첫 화면'] : ['manage', '관리'];
       return `<button onclick="switchTab('${tab}')" class="link-btn">← ${label}</button>`;
     }
 
@@ -5894,79 +5945,58 @@
       return `
         <div class="stack">
           ${manageBackHtml()}
-          <!-- 전체 공장·공정 일괄 백업 · 복원 카드 (PC 간 데이터 이동용) -->
-          <div class="card flex-between" style="border-left:3px solid #0073e9;">
-            <div>
-              <h2 class="t-md t-xbold">8개 공장 전체 일괄 백업 · 복원 (PC 간 데이터 이동)</h2>
-              <p class="t-xs t-muted" style="margin-top:2px;">
-                ${CLOUD ? '공유 서버 데이터' : '현재 브라우저 저장 데이터'}: 전체 <strong>${allProcs.length}개 공정</strong> · SIF <strong>${totalAllSifs}건</strong> · 안전코칭 <strong>${totalCoaching}건</strong> · 작업중지 <strong>${totalStops}건</strong>
-              </p>
-            </div>
-            <div class="flex-center">
-              <button onclick="openDeptManagerModal('${targetPlantDefault}')" class="btn btn-light btn-sm">공장별 부서 관리</button>
-              <button onclick="exportAllProcessesBackup()" class="btn btn-dark btn-sm">전체 일괄 백업 (.json)</button>
-              <button onclick="triggerFullBackupRestore()" class="btn btn-primary btn-sm">전체 일괄 복원 (.json)</button>
-            </div>
-          </div>
-
           <div class="card stack">
-            <div class="flex-between">
-              <div>
-                <h2 class="t-md t-xbold">위험성평가 엑셀 → JSON 변환 및 공정 등록</h2>
-                <p class="t-xs t-muted" style="margin-top:2px;">엑셀 위험성평가 표를 복사해 붙여넣으면 JSON으로 변환되며 강도 4점 항목이 2026 SIF 아카이브와 자동 연계됩니다.</p>
-              </div>
-              <button onclick="loadSampleTestProcess()" class="btn btn-light btn-sm">테스트 샘플 불러오기</button>
+            <div>
+              <h2 class="t-lg t-xbold">위험성평가 등록</h2>
+              <p class="t-sm t-muted">엑셀 위험성평가 표를 붙여넣으면 강도 4점 항목이 점검 목록이 됩니다.</p>
             </div>
 
-            <div class="grid-4">
-              <div>
-                <label class="t-xs t-bold t-muted">등록 공장</label>
-                <select id="importTargetPlantSelect" class="select" ${!isHQUser() ? 'disabled' : ''} onchange="onImportTargetPlantChange(this.value)">
-                  ${PLANT_LIST.map(pl =>
-                    `<option value="${pl.id}" ${pl.id === targetPlantDefault ? 'selected' : ''}>${pl.name}</option>`
-                  ).join('')}
+            <div>
+              <label class="field-label" for="importTargetDeptSelect">1. 어느 부서의 공정인가요?</label>
+              <div class="btn-row">
+                <select id="importTargetPlantSelect" class="select ${isHQUser() ? '' : 'hidden'}" style="width:auto;" aria-label="등록할 공장" onchange="onImportTargetPlantChange(this.value)">
+                  ${PLANT_LIST.map(pl => `<option value="${pl.id}" ${pl.id === targetPlantDefault ? 'selected' : ''}>${pl.name}</option>`).join('')}
+                </select>
+                <select id="importTargetDeptSelect" class="select" style="width:auto;">
+                  ${targetDepts.map(d => `<option value="${d.id}" ${d.id === targetDeptDefault ? 'selected' : ''}>${escapeHtml(d.name)}</option>`).join('')}
                 </select>
               </div>
-              <div>
-                <label class="t-xs t-bold t-muted">등록 부서</label>
-                <select id="importTargetDeptSelect" class="select">
-                  ${targetDepts.map(d =>
-                    `<option value="${d.id}" ${d.id === targetDeptDefault ? 'selected' : ''}>${escapeHtml(d.name)}</option>`
-                  ).join('')}
-                </select>
-              </div>
-              <div>
-                <label class="t-xs t-bold t-muted">파일 업로드 (.txt / .tsv / .csv / .json)</label>
-                <input type="file" id="excelOrJsonFileInput" accept=".txt,.tsv,.csv,.json" class="input" style="padding:5px;" onchange="handleExcelOrJsonFileUpload(event)" />
-              </div>
-              <div class="flex-center" style="align-items:flex-end;">
-                <button onclick="runExcelToJsonConvert()" class="btn btn-dark btn-sm">엑셀 → JSON 변환</button>
-                <button onclick="copyConvertedJson()" class="btn btn-light btn-sm">복사</button>
-                <button onclick="downloadConvertedJson()" class="btn btn-light btn-sm">저장</button>
+            </div>
+
+            <div class="stack-sm">
+              <label class="field-label" for="excelRawInput" style="margin-bottom:0;">2. 엑셀 표를 복사해 붙여넣으세요</label>
+              <textarea id="excelRawInput" class="textarea" rows="9" placeholder="엑셀에서 표 전체를 드래그해 복사한 뒤 여기에 붙여넣기" oninput="clearConvertedJson()"></textarea>
+              <label class="t-sm">또는 파일 올리기 (txt, tsv, csv, json)
+                <input type="file" id="excelOrJsonFileInput" accept=".txt,.tsv,.csv,.json" class="input" onchange="handleExcelOrJsonFileUpload(event)" />
+              </label>
+            </div>
+
+            <div class="stack-sm">
+              <span class="field-label" style="margin-bottom:0;">3. 내용을 확인하고 등록하세요</span>
+              <p id="excelConvertStatus" class="t-sm t-muted">아직 붙여넣은 내용이 없습니다.</p>
+              <div class="grid-2">
+                <button onclick="runExcelToJsonConvert()" class="btn btn-light btn-big">내용 확인</button>
+                <button onclick="registerJsonToApp()" class="btn btn-primary btn-big">등록하기</button>
               </div>
             </div>
 
-            <div class="grid-2">
+            <details class="read-row">
+              <summary>변환된 데이터 직접 보기 (JSON)</summary>
               <div class="stack-sm">
-                <label class="t-xs t-bold">1) 엑셀 위험성평가 표 붙여넣기</label>
-                <textarea id="excelRawInput" class="textarea" rows="12" style="font-family:Consolas,monospace; font-size:12px;" placeholder="엑셀 위험성평가 표 영역을 복사해 붙여넣으세요."></textarea>
+                <textarea id="jsonOutputArea" class="textarea" rows="10" style="font-family:Consolas,monospace; font-size:12px;" aria-label="변환된 JSON" placeholder="내용 확인을 누르면 여기에 표시됩니다."></textarea>
+                <div class="btn-row">
+                  <button onclick="copyConvertedJson()" class="btn btn-light btn-sm">복사</button>
+                  <button onclick="downloadConvertedJson()" class="btn btn-light btn-sm">저장</button>
+                  <button onclick="loadSampleTestProcess()" class="btn btn-light btn-sm">연습용 예시 불러오기</button>
+                </div>
               </div>
-              <div class="stack-sm">
-                <label class="t-xs t-bold">2) 변환된 표준 JSON (직접 붙여넣기 가능)</label>
-                <textarea id="jsonOutputArea" class="textarea" rows="12" style="font-family:Consolas,monospace; font-size:12px;" placeholder="변환된 JSON이 표시됩니다."></textarea>
-              </div>
-            </div>
-
-            <div class="flex-between">
-              <span id="excelConvertStatus" class="t-xs t-muted">대기 중</span>
-              <button onclick="registerJsonToApp()" class="btn btn-primary">JSON 공정 등록 · SIF 자동 매칭</button>
-            </div>
+            </details>
           </div>
 
           ${proc ? `
             <div class="card stack-sm">
               <div class="flex-between">
-                <h3 class="t-md t-xbold">현재 공정 위험성평가 원본 표 · ${escapeHtml(proc.name)}</h3>
+                <h3 class="t-md t-xbold">등록된 위험성평가 표 · ${escapeHtml(proc.name)}</h3>
                 <button onclick="backupCurrentProcessJson()" class="btn btn-light btn-sm">단일 공정 JSON 백업</button>
               </div>
               <div class="table-wrap">
@@ -6011,6 +6041,21 @@
               </div>
             </div>
           ` : ''}
+
+          <!-- 전체 공장·공정 일괄 백업 · 복원 카드 (PC 간 데이터 이동용) -->
+          <div class="card flex-between" style="border-left:3px solid #0073e9;">
+            <div>
+              <h2 class="t-md t-xbold">${isHQUser() ? '8개 공장 전체 ' : ''}백업 · 복원</h2>
+              <p class="t-xs t-muted" style="margin-top:2px;">
+                ${CLOUD ? '공유 서버 데이터' : '현재 브라우저 저장 데이터'}: 전체 <strong>${allProcs.length}개 공정</strong> · SIF <strong>${totalAllSifs}건</strong> · 안전코칭 <strong>${totalCoaching}건</strong> · 작업중지 <strong>${totalStops}건</strong>
+              </p>
+            </div>
+            <div class="flex-center">
+              <button onclick="openDeptManagerModal('${targetPlantDefault}')" class="btn btn-light btn-sm">부서 관리</button>
+              <button onclick="exportAllProcessesBackup()" class="btn btn-dark btn-sm">백업 파일 받기</button>
+              <button onclick="triggerFullBackupRestore()" class="btn btn-primary btn-sm">백업 파일로 복원</button>
+            </div>
+          </div>
         </div>
       `;
     }
@@ -6348,21 +6393,29 @@
       return result;
     }
 
+    // 표를 고치면 앞서 변환한 결과를 버린다. 옛 내용이 등록되는 것을 막는다.
+    function clearConvertedJson() {
+      const out = document.getElementById('jsonOutputArea');
+      if (out) out.value = '';
+    }
+
     function runExcelToJsonConvert() {
       const raw = document.getElementById('excelRawInput')?.value || '';
       const st = document.getElementById('excelConvertStatus');
       if (!raw.trim()) {
-        if (st) st.textContent = '입력 내용이 비어 있습니다.';
+        if (st) st.textContent = '붙여넣은 내용이 없습니다.';
         return;
       }
       try {
         const data = convertExcelTsvToJson(raw);
         const out = document.getElementById('jsonOutputArea');
         if (out) out.value = JSON.stringify(data, null, 2);
-        const hz = data['세부작업목록'].reduce((a, t) => a + t['위험요인목록'].length, 0);
-        if (st) st.textContent = `변환 완료: 공정명 "${data['공정명'] || '미지정'}", 세부작업 ${data['세부작업목록'].length}건, 위험요인 ${hz}건`;
+        const hazards = data['세부작업목록'].flatMap(t => t['위험요인목록']);
+        if (st) st.textContent = hazards.length
+          ? `공정명 "${data['공정명'] || '미지정'}", 세부작업 ${data['세부작업목록'].length}개, 위험요인 ${hazards.length}건을 읽었습니다. 강도 4점 ${hazards.filter(h => Number(h['강도']) >= 4).length}건이 점검 목록이 됩니다.`
+          : '위험요인을 찾지 못했습니다. 제목 줄까지 포함해 표 전체를 복사했는지 확인해 주세요.';
       } catch (e) {
-        if (st) st.textContent = `변환 오류: ${e.message}`;
+        if (st) st.textContent = `표를 읽지 못했습니다. ${e.message}`;
       }
     }
 
@@ -6384,7 +6437,7 @@
           const out = document.getElementById('jsonOutputArea');
           if (out) out.value = txt;
           const st = document.getElementById('excelConvertStatus');
-          if (st) st.textContent = `JSON 파일 로드 완료: ${f.name}`;
+          if (st) st.textContent = `${f.name} 파일을 불러왔습니다. [등록하기]를 눌러 주세요.`;
         } else {
           const inp = document.getElementById('excelRawInput');
           if (inp) inp.value = txt;
@@ -6415,16 +6468,17 @@
     }
 
     function registerJsonToApp() {
+      if (!document.getElementById('jsonOutputArea')?.value.trim()) runExcelToJsonConvert();
       const txt = (document.getElementById('jsonOutputArea')?.value || '').trim();
       if (!txt) {
-        showToast('등록할 JSON 데이터가 없습니다.', 'warn');
+        showToast('등록할 위험성평가 표를 먼저 붙여넣어 주세요.', 'warn');
         return;
       }
       let parsed;
       try {
         parsed = JSON.parse(txt);
       } catch (e) {
-        showToast('JSON 형식이 올바르지 않습니다: ' + e.message, 'danger');
+        showToast('변환된 데이터의 형식이 올바르지 않습니다: ' + e.message, 'danger');
         return;
       }
 
@@ -6435,6 +6489,10 @@
       }
 
       const list = Array.isArray(parsed) ? parsed : [parsed];
+      if (!list.some(p => (p?.['세부작업목록'] || []).some(t => (t['위험요인목록'] || []).length))) {
+        showToast('위험요인을 찾지 못해 등록하지 않았습니다. 표 전체를 복사했는지 확인해 주세요.', 'warn');
+        return;
+      }
       const plantId = document.getElementById('importTargetPlantSelect')?.value || (isHQUser() ? 'sunchang' : currentUserPlantId);
       const deptId = document.getElementById('importTargetDeptSelect')?.value || (getAccountById(currentUserDeptId, plantId).isAdmin ? (getPlantDepartments(plantId)[0]?.id || 'prod') : currentUserDeptId);
       let addedCount = 0;
@@ -6489,9 +6547,11 @@
 
       saveState();
       selectedSifId = null;
-      activeTab = 'dashboard';
-      renderApp();
-      showToast(`${addedCount}개 공정이 등록되고 2026 SIF 아카이브 전조증상이 자동 연계되었습니다.`, 'success');
+      // 등록하면 바로 강도 점수를 확인하도록 이어 준다.
+      const audit = getProcessAuditCounts(getActiveProcess()).total;
+      if (audit) switchTab('audit');
+      else switchTab('dashboard');
+      showToast(`공정 ${addedCount}개를 등록했습니다.${audit ? ` 강도를 다시 볼 항목이 ${audit}건 있습니다.` : ''}`, 'success');
     }
 
     function backupCurrentProcessJson() {
@@ -6544,7 +6604,7 @@
       const out = document.getElementById('jsonOutputArea');
       if (out) out.value = JSON.stringify(sample, null, 2);
       const st = document.getElementById('excelConvertStatus');
-      if (st) st.textContent = '1단계 정밀판정 샘플 JSON 로드 완료 — 우측 [JSON 공정 등록] 버튼을 눌러 강도·전조 매칭 결과를 확인하세요.';
+      if (st) st.textContent = '연습용 예시를 불러왔습니다. [등록하기]를 누르면 실제 공정으로 저장됩니다.';
     }
 
     // ==================== 13-2. 탭 6: SIF 가이드 · 매뉴얼 ====================
@@ -6606,14 +6666,15 @@
           ['[이달의 대표 내용으로 정하기]를 누릅니다', '부서마다 한 달에 하나입니다. 다른 기록을 고르면 바뀝니다. 공장과 본부 화면에는 가장 최근에 고른 내용이 올라가고, 한 장 보고에도 인쇄됩니다.', '고르지 않으면 가장 자세히 적힌 기록이 대신 보입니다.']
         ])}`);
 
-      const worker = card('현장 작업자가 하는 일', steps([
+      const worker = card('관리감독자가 하는 일', steps([
         ['로그인', '공장과 부서를 고르고 비밀번호를 넣습니다.', '첫 화면은 [오늘 할 일]입니다. 남은 점검, 고쳐야 할 것, 신고한 것의 결과가 한 화면에 나옵니다.'],
-        ['[점검 시작]을 누릅니다', '확인하지 않은 항목부터 열립니다. [점검자 이름 적기]에 이름을 한 번 적어 두면 이 기기에서 계속 씁니다.', '휴대폰에서는 누른 항목 바로 아래에 점검표가 펼쳐집니다.'],
-        ['질문을 보고 현장을 확인합니다', '이상이 없으면 <strong>[아니요, 이상 없음]</strong>을 누릅니다.', '모두 확인했고 이상이 없으면 <strong>[모두 봤고 이상 없어요]</strong>를 한 번만 누르면 됩니다.', '한 항목이 끝나면 다음 항목이 저절로 열립니다.', '최근에 이상이 있던 항목은 하나씩 눌러 확인합니다.'],
-        ['이상이 있으면 [예, 이상 있음]을 누릅니다', '무엇을 봤는지, 누가 고칠지 적습니다. 비워 두어도 신고됩니다.', '사람이 크게 다칠 수 있으면 <strong>[지금 멈추기]</strong>, 작업은 할 수 있지만 고쳐야 하면 <strong>[고쳐야 해요]</strong>와 기한을 고릅니다.', '누구든 멈출 수 있습니다. 멈춘 사람에게 책임을 묻지 않습니다.'],
-        ['점검표에 없는 위험은 [위험을 봤어요]로 신고합니다', '[오늘 할 일]의 [위험을 봤어요 · 신고하기]를 누르고, 목록에 없으면 "목록에 없는 위험"을 고른 뒤 본 것을 적습니다.'],
+        ['작업 전에 [점검 시작]을 누릅니다', '확인하지 않은 항목부터 열립니다. [점검자 이름 적기]에 이름을 한 번 적어 두면 이 기기에서 계속 씁니다.', '휴대폰에서는 누른 항목 바로 아래에 점검표가 펼쳐집니다.'],
+        ['질문을 보고 담당 구역의 현장을 확인합니다', '이상이 없으면 <strong>[아니요, 이상 없음]</strong>을 누릅니다.', '모두 확인했고 이상이 없으면 <strong>[모두 봤고 이상 없어요]</strong>를 한 번만 누르면 됩니다.', '한 항목이 끝나면 다음 항목이 저절로 열립니다.', '최근에 이상이 있던 항목은 하나씩 눌러 확인합니다.'],
+        ['이상이 있으면 [예, 이상 있음]을 누릅니다', '무엇을 봤는지, 누가 고칠지 적습니다. 비워 두어도 신고됩니다.', '사람이 크게 다칠 수 있으면 작업을 멈추게 하고 <strong>[지금 멈추기]</strong>를 누릅니다.', '작업은 할 수 있지만 고쳐야 하면 <strong>[고쳐야 해요]</strong>를 누르고 기한을 고릅니다.'],
+        ['점검표에 없는 위험도 신고합니다', '직접 봤거나 작업자에게 들은 위험은 [오늘 할 일]의 [위험을 봤어요 · 신고하기]로 올립니다.', '목록에 없으면 "목록에 없는 위험"을 고른 뒤 본 것을 적습니다.', '작업자가 스스로 멈췄다면 먼저 고맙다고 말하고, 책임을 묻지 않습니다.'],
         ['고친 뒤에는 [조치 완료]를 누릅니다', '<strong>완전히 고쳤어요</strong>: 무엇을 했는지와 확인한 사람을 적으면 풀립니다. 이상이 있던 질문은 다시 확인합니다.', '<strong>임시로 막았어요</strong>: STOP은 FIX로 바뀌고, 완전히 고칠 기한이 새로 잡힙니다.'],
-        ['불편한 점은 [안전하게 일하는 데 막히는 점]에 적습니다', '점검 항목의 [자세히 보기]에 있습니다. 공장장 화면에 그대로 올라가고, 해결되면 기록이 남습니다.']
+        ['안전코칭과 잘 멈춘 순간을 남깁니다', '작업자와 나눈 이야기는 [+ 안전코칭], 위험을 보고 멈춘 일은 [+ 잘 멈춘 순간]으로 남깁니다. 우리 부서의 실적이 됩니다.', '많이 적는 것보다 무엇이 달라졌는지 자세히 적는 것이 좋습니다.'],
+        ['작업자가 불편해하는 점을 올립니다', '점검 항목의 [자세히 보기 > 안전하게 일하는 데 막히는 점]에 적습니다. 공장장 화면에 그대로 올라가고, 해결되면 기록이 남습니다.']
       ]));
 
       const deptHead = card('운영부서장이 하는 일', steps([
@@ -6627,6 +6688,7 @@
       const plantHead = card('공장장이 하는 일', steps([
         ['회의 첫 10분에 [한눈에 보기]를 엽니다', '맨 위 색 상자가 결론입니다. 빨강은 멈춘 작업이나 기한이 지난 조치가 있다는 뜻, 주황은 급하지는 않지만 남은 일이 있다는 뜻, 초록은 이상이 없다는 뜻입니다.'],
         ['실적 현황을 봅니다', '재해 건수 같은 후행지표보다 안전코칭과 잘 멈춘 순간을 먼저 봅니다.', '부서 이름을 누르면 그 부서의 기록과 대표 내용이 나옵니다.', '건수가 적은 부서에는 대표 내용 1건을 자세히 설명해 달라고 합니다.'],
+        ['[위험성평가 등록]과 [강도 확인]을 합니다', '첫 화면 위쪽에 있습니다. 자세한 순서는 위의 [위험성평가 · 관리]를 누르면 나옵니다.'],
         ['[먼저 챙길 것]을 정리합니다', '멈춘 작업, 기한이 지난 조치 순서로 나옵니다. 담당이 없거나 여러 번 미룬 것부터 담당과 기한을 정합니다.'],
         ['[현장이 막힌다고 한 것]을 하나 이상 풀어 줍니다', '발판, 공구, 일정처럼 공장장이 정하면 바로 풀리는 것을 고릅니다. 풀었으면 [해결했어요]를 눌러 어떻게 했는지 적습니다.'],
         ['현장을 30분 돌며 듣습니다', '지적 목록 대신 "오늘 안전하게 일하는 데 막히는 것이 무엇입니까?"를 묻고, 들은 것은 [+ 안전코칭]으로 남깁니다.'],
@@ -6643,15 +6705,27 @@
         ['숫자 여섯 개를 봅니다', '<strong>멈춘 작업</strong>: 지금 STOP인 것', '<strong>기한 지난 조치</strong>: 고치기로 한 날이 지난 것', '<strong>오늘 점검</strong>: 매일 점검할 항목 중 오늘 확인한 비율', '<strong>이번 달 고친 것</strong>: 조치 완료로 기록한 건수', '<strong>고치는 데 걸린 시간</strong>: 신고부터 조치 완료까지의 최근 30일 평균', '<strong>되풀이되는 전조</strong>: 30일 안에 2번 이상 이상이 나온 질문'],
         ['공장 하나를 자세히 봅니다', '[공장별]에서 공장을 누르면 부서별, 부서를 누르면 공정별로 들어갑니다. 위쪽 선택 상자에서 바로 골라도 됩니다.'],
         ['[한 장 보고 인쇄]를 누릅니다', '보고 있는 범위 그대로 A4 한 장이 됩니다. 공장을 고른 뒤 누르면 그 공장의 보고가 됩니다.'],
-        ['[기록]에서 내용을 찾아봅니다', '안전코칭, 잘 멈춘 순간, 조치한 것을 달마다 볼 수 있습니다. 공정 등록과 백업은 이 화면 맨 아래의 [관리]에 있습니다.'],
+        ['[기록]에서 내용을 찾아봅니다', '안전코칭, 잘 멈춘 순간, 조치한 것을 달마다 볼 수 있습니다. 백업과 강도 확인은 이 화면 맨 아래의 [관리]에 있습니다.'],
         ['공장에 이렇게 물어봐 주세요', '"이번 달 대표 내용을 설명해 주십시오."', '"기한이 지난 조치를 끝내려면 본부가 무엇을 지원하면 됩니까?"']
       ]));
 
-      const manage = card('관리자(SHE팀 · 공장 총괄 · 본부)가 하는 일', '<p class="t-sm">SHE팀은 위쪽 [관리] 탭에서, 본부와 공장 총괄은 [기록] 화면 맨 아래의 [관리]에서 시작합니다.</p>' + steps([
-        ['공정 등록: [관리 > 공정 등록 · 백업]', '등록할 공장과 부서를 고릅니다.', '엑셀 위험성평가 표를 복사해 왼쪽 칸에 붙여넣거나 파일을 올리고 [엑셀 → JSON 변환]을 누릅니다.', '오른쪽 결과를 확인하고 [JSON 공정 등록]을 누릅니다. 강도 4점 항목이 점검 목록이 되고, 사망사고 사례에서 뽑은 전조 질문이 붙습니다.'],
-        ['강도 확인: [관리 > 강도 확인]', '기준은 1점 휴업 없음, 2점 휴업 1개월 미만, 3점 휴업 1개월 이상, 4점 사망재해입니다.', '4점이 너무 높은 항목(포장설비나 일반 컨베이어 끼임, 온수 화상 등)은 내려서 점검 목록에서 뺍니다. 뺀 항목은 복원할 수 있습니다.', '낮게 적힌 치명 위험(승강기 추락, 로보타이저 끼임, 탱크로리 충돌 등)은 [4점 상향]으로 넣습니다.'],
+      const manage = card('위험성평가 등록 (공장 총괄 계정)', steps([
+        ['[한눈에 보기]에서 [위험성평가 등록]을 누릅니다', '공장 총괄 계정으로 로그인하면 첫 화면 위쪽에 있습니다.'],
+        ['어느 부서의 공정인지 고릅니다', '등록한 공정은 그 부서의 [점검]에 나타납니다.'],
+        ['엑셀 위험성평가 표를 붙여넣습니다', '제목 줄까지 표 전체를 복사합니다. 파일(txt, tsv, csv, json)로 올려도 됩니다.'],
+        ['[내용 확인]을 누릅니다', '공정명, 세부작업 수, 위험요인 수, 강도 4점 건수가 엑셀과 맞는지 봅니다.'],
+        ['[등록하기]를 누릅니다', '강도 4점 항목이 점검 목록이 되고, 사망사고 사례에서 뽑은 전조 질문이 저절로 붙습니다.', '강도를 다시 볼 항목이 있으면 [강도 확인] 화면이 바로 열립니다.']
+      ])) + card('강도 확인: 잘못 적힌 점수 고치기', `
+        <p class="t-sm">공장 총괄은 첫 화면 위쪽의 [강도 확인], SHE팀은 [관리 > 강도 확인], 본부는 [기록] 맨 아래의 [관리 > 강도 확인]에서 엽니다.</p>
+        ${steps([
+          ['공정을 고릅니다', '공정이 여러 개면 위쪽에 공정마다 다시 볼 건수가 나옵니다.'],
+          ['기준과 비교합니다', '1점 휴업 없음, 2점 휴업 1개월 미만, 3점 휴업 1개월 이상, 4점 사망재해입니다.'],
+          ['4점이 너무 높아 보이는 항목', '사망까지 갈 수 있으면 <strong>[4점이 맞아요]</strong>를 누릅니다. 다시 묻지 않습니다.', '포장설비나 일반 컨베이어 끼임, 온수 화상처럼 사망 위험이 아니면 <strong>[점수 낮추기]</strong>를 누르고 1~3점을 고릅니다. 점검 목록에서 빠집니다.'],
+          ['사망 위험인데 낮게 적힌 항목', '승강기 추락, 로보타이저 끼임, 탱크로리 충돌 같은 항목은 <strong>[4점으로 올리기]</strong>를 누릅니다. 점검 목록에 들어가고, 처음에는 조치 중 FIX로 시작합니다.', '지금 점수가 맞으면 <strong>[그대로 두기]</strong>를 누릅니다. [근거]를 누르면 비슷한 사망사고 사례가 나옵니다.'],
+          ['잘못 낮췄다면 되돌립니다', '맨 아래 "점수를 낮춰 점검에서 뺀 항목"에서 [복원]을 누릅니다.']
+        ])}`) + card('부서 관리와 백업', '<p class="t-sm">SHE팀은 위쪽 [관리] 탭에서, 본부와 공장 총괄은 [기록] 화면 맨 아래의 [관리]에서 시작합니다.</p>' + steps([
         ['부서 관리: [관리 > 부서 관리]', '부서 이름을 바꾸거나 더하고 뺍니다. 부서를 빼면 그 부서의 공정과 기록은 첫 번째 부서로 옮겨집니다.'],
-        ['백업: [관리 > 공정 등록 · 백업]', '[전체 일괄 백업]으로 파일을 받아 둡니다. 달에 한 번, 그리고 공정을 크게 바꾸기 전에 받아 두면 안전합니다.', '복원할 때 합치기와 바꾸기를 잘 구분하세요. 바꾸기는 지금 있는 데이터를 대신합니다.'],
+        ['백업: [관리 > 위험성평가 등록 · 백업]', '맨 아래 [백업 파일 받기]로 파일을 받아 둡니다. 달에 한 번, 그리고 공정을 크게 바꾸기 전에 받아 두면 안전합니다.', '복원할 때 합치기와 바꾸기를 잘 구분하세요. 바꾸기는 지금 있는 데이터를 대신합니다.'],
         ['삭제', '공정, 전조, 실적 기록은 관리자 계정에서만 지울 수 있고 되돌릴 수 없습니다.']
       ])) + card('매일 점검과 월 1회 점검 나누기', `
         <p class="t-sm">강도 4점 수백 건을 매일 보면 형식적인 점검이 됩니다. 공정마다 매일 볼 것은 5~10개로 줄이고, 나머지는 월 1회 확인합니다.</p>
@@ -6698,7 +6772,7 @@
       return `
         <div class="stack narrow">
           <div><h2 class="t-xl t-xbold">사용법</h2><p class="t-sm t-muted">내 역할을 누르면 하는 일이 순서대로 나옵니다.</p></div>
-          <div class="chip-row">${tab('dept', '현장 작업자')}${tab('head', '운영부서장')}${tab('plant', '공장장')}${tab('hq', '본부 · 경영진')}${tab('manage', '관리자')}${tab('culture', 'SIF 안전문화')}</div>
+          <div class="chip-row">${tab('dept', '관리감독자')}${tab('head', '운영부서장')}${tab('plant', '공장장')}${tab('hq', '본부 · 경영진')}${tab('manage', '위험성평가 · 관리')}${tab('culture', 'SIF 안전문화')}</div>
           ${body[sec] || body.dept}
         </div>`;
     }
