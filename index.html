@@ -312,13 +312,21 @@
     .trend div { flex: 1; max-width: 44px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
     .trend i { width: 100%; background: #0067d1; border-radius: 4px 4px 0 0; }
     .perf-tile { background: #f7f9fb; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .perf-tile > strong { font-size: 30px; line-height: 1.2; letter-spacing: -0.02em; }
-    .perf-bars { display: flex; align-items: flex-end; gap: 6px; margin-top: 8px; font-size: 11.5px; }
-    .perf-bars span { white-space: nowrap; }
-    .perf-bars div { flex: 1; min-width: 0; max-width: 48px; display: flex; flex-direction: column; align-items: center; }
+    .perf-total strong { font-size: 30px; line-height: 1.2; letter-spacing: -0.02em; }
+    .perf-total { display: flex; flex-direction: column; gap: 2px; text-align: left; background: none; border: none; padding: 0; color: inherit; }
+    .perf-bars { display: flex; gap: 6px; margin: 8px 0 4px; }
+    .perf-bars button { flex: 1; min-width: 0; min-height: 100px; max-width: 72px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; background: none; border: none; border-radius: 6px; padding: 4px 2px; font-size: 13px; color: #566070; }
+    .perf-bars button:hover { background: #e9edf1; }
+    .perf-bars b { color: #191f28; font-size: 14px; }
     .perf-bars i { width: 100%; background: #0067d1; border-radius: 3px 3px 0 0; }
-    .perf-best { display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left; background: #f2fbf7; border: 1px solid #b7e6d2; border-radius: 10px; padding: 14px 16px; }
-    .perf-best:hover { border-color: #059669; }
+    .perf-bars .on { font-weight: 700; color: #191f28; }
+    .perf-best { display: flex; flex-direction: column; gap: 8px; width: 100%; text-align: left; background: #ffffff; border: 2px solid #059669; border-radius: 12px; padding: 18px 20px; color: inherit; }
+    .perf-best:hover { background: #f8fdfb; }
+    .perf-best-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .perf-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+    .perf-part { display: flex; flex-direction: column; gap: 4px; background: #f7f9fb; border-radius: 8px; padding: 12px 14px; font-size: 16px; line-height: 1.55; word-break: keep-all; }
+    .perf-part-label { font-size: 14px; font-weight: 700; color: #057a55; }
+    .perf-group { font-size: 14px; font-weight: 700; color: #566070; padding-top: 4px; }
     .perf-row { display: grid; width: 100%; grid-template-columns: 116px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) 16px; align-items: center; gap: 10px; text-align: left; background: none; border: none; border-top: 1px solid #eef0f3; padding: 12px 4px; }
     button.perf-row:hover { background: #f7f9fb; }
     .perf-head { border-top: none; padding: 4px; font-size: 13px; font-weight: 700; color: #566070; }
@@ -327,8 +335,8 @@
     .perf-cell b { min-width: 40px; }
     .perf-track { flex: 1; height: 16px; background: #eef1f4; border-radius: 4px; overflow: hidden; }
     .perf-track i { display: block; height: 100%; background: #0067d1; border-radius: 4px; }
-    .perf-cell.stop i, .perf-bars.stop i { background: #059669; }
-    .perf-text { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    .perf-cell.stop i, .perf-bars.stops i { background: #059669; }
+    .perf-text { margin-top: 3px; font-size: 15px; word-break: keep-all; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
     .guide-points { padding-left: 18px; font-size: 14px; display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
     .scroll-x { overflow-x: auto; }
     .guide-table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -356,8 +364,7 @@
       .perf-row.perf-head { display: none; }
       .perf-cell em { display: block; width: 84px; flex-shrink: 0; }
       .perf-row > :last-child { display: none; }
-      .perf-tile { padding: 12px 10px; }
-      .perf-bars { gap: 2px; font-size: 10.5px; }
+      .perf-best { padding: 16px 14px; }
       .guide-table thead { display: none; }
       .guide-table tr { display: block; border: 1px solid #e5e8eb; border-radius: 8px; margin-bottom: 8px; padding: 6px 10px; }
       .guide-table tbody, .guide-table td { display: block; border: none; }
@@ -2068,6 +2075,7 @@
     }
 
     function closeModal() {
+      lastPerfList = null;
       const b = document.getElementById('modalBackdrop');
       if (b) b.classList.add('hidden');
     }
@@ -3832,16 +3840,24 @@
 
     const perfMonthLabel = month => (month === 'ALL' ? '전체 기간' : month === nowMonthStr() ? '이번 달' : `${Number(month.slice(5))}월`);
     const perfPlace = ref => [getPlantName(ref.plantId || 'sunchang'), getDeptName(ref.plantId || 'sunchang', ref.deptId || 'prod')].join(' ');
+    const PERF_KINDS = { coaching: '안전코칭', stops: '잘 멈춘 순간' };
     const perfArgs = sc => `'${sc.plantId}', '${sc.deptId}', '${sc.procId}'`;
 
-    function perfTileHtml(label, count, prev, trend, cls = '') {
+    // 막대 하나가 버튼이다. 누르면 그 달의 기록이 열린다.
+    function perfTileHtml(kind, count, prev, trend, scope, month) {
       const max = Math.max(1, ...trend.map(t => t.n));
+      const open = m => `openPerfList(${perfArgs(scope)}, '${m}', '${kind}')`;
       return `
         <div class="perf-tile">
-          <span class="t-sm t-bold">${label}</span>
-          <strong>${count}건</strong>
-          <span class="t-xs t-muted">${prev === null ? '전체 기간' : `지난달 ${prev}건`}</span>
-          <div class="perf-bars ${cls}">${trend.map(t => `<div title="${t.month} ${t.n}건"><span>${t.n}</span><i style="height:${Math.round(t.n / max * 34) + 2}px;"></i><span class="t-muted">${Number(t.month.slice(5))}월</span></div>`).join('')}</div>
+          <button onclick="${open(month)}" class="perf-total">
+            <span class="t-sm t-bold">${PERF_KINDS[kind]}</span>
+            <strong>${count}건</strong>
+            <span class="t-xs t-muted">${prev === null ? '전체 기간' : `지난달 ${prev}건`}</span>
+          </button>
+          <div class="perf-bars ${kind}">${trend.map(t => `
+            <button onclick="${open(t.month)}" class="${t.month === month ? 'on' : ''}" aria-label="${Number(t.month.slice(5))}월 ${PERF_KINDS[kind]} ${t.n}건 보기"><b>${t.n}</b><i style="height:${Math.round(t.n / max * 52) + 3}px;"></i><span>${Number(t.month.slice(5))}월</span></button>`).join('')}
+          </div>
+          <span class="t-xs t-muted">막대를 누르면 그 달의 내용이 나옵니다.</span>
         </div>`;
     }
 
@@ -3858,20 +3874,31 @@
               <span class="t-md t-bold">${escapeHtml(r.name)}</span>
               ${bar('안전코칭', r.coaching.length, '')}
               ${bar('잘 멈춘 순간', r.stops.length, 'stop')}
-              <span class="perf-text t-sm ${r.best ? '' : 't-muted'}">${r.best ? escapeHtml(r.best.text) : '아직 기록 없음'}</span>
+              ${r.best ? `<span>${perfTagHtml(r.best)}<span class="perf-text">${escapeHtml(r.best.text)}</span></span>` : '<span class="t-sm t-muted">아직 기록 없음</span>'}
               <span class="t-muted">›</span>
             </button>`).join('')}
         </div>`;
     }
 
+    // 기록 하나를 '무엇을, 어떻게, 그래서'로 나눈 것. 대표 내용, 상세 창, 한 장 보고가 함께 쓴다.
+    function perfParts(x) {
+      return x.kind === 'coachingLogs'
+        ? [['나눈 이야기', x.text], ['달라진 점', x.action]]
+        : [['무엇을 보고 멈췄나', x.text], ['어떻게 고쳤나', x.action], ['다시 생기지 않게 바꾼 것', x.change]];
+    }
+
+    const perfTagHtml = x => `<span class="badge ${x.kind === 'coachingLogs' ? 'badge-step' : 'badge-go'}">${escapeHtml(x.label)}</span>`;
+
     function perfBestHtml(best, title) {
       return `
         <button onclick="openPerfItem('${best.kind}', '${best.ref.id}')" class="perf-best">
-          <span class="t-xs t-bold t-ok">${title}${best.picked ? '' : ' · 아직 고르지 않아 가장 자세한 기록을 보여 줍니다'}</span>
-          <span class="t-md t-xbold">${escapeHtml(best.text)}</span>
-          ${best.action ? `<span class="t-sm">→ ${escapeHtml(best.action)}</span>` : ''}
-          ${best.change ? `<span class="t-sm">달라진 점: ${escapeHtml(best.change)}</span>` : ''}
-          <span class="t-xs t-muted">${escapeHtml(best.label)} · ${escapeHtml(perfPlace(best.ref))} · ${escapeHtml(best.who)} · ${escapeHtml(best.ref.date)}</span>
+          <span class="perf-best-head"><strong class="t-lg">${title}</strong>${perfTagHtml(best)}</span>
+          <span class="t-sm t-muted">${escapeHtml(perfPlace(best.ref))} · ${escapeHtml(best.who)} · ${escapeHtml(best.ref.date)}</span>
+          <span class="perf-parts">
+            ${perfParts(best).filter(([, text]) => text).map(([label, text], i) => `
+              <span class="perf-part"><span class="perf-part-label">${label}</span><span class="${i ? '' : 't-bold'}">${escapeHtml(text)}</span></span>`).join('')}
+          </span>
+          ${best.picked ? '' : '<span class="t-xs t-muted">아직 대표 내용을 고르지 않아, 가장 자세한 기록을 보여 줍니다.</span>'}
         </button>`;
     }
 
@@ -3890,9 +3917,9 @@
             <div class="btn-row">${renderMonthSelectorHtml()}<button onclick="openCoachingModal()" class="btn btn-primary">+ 안전코칭</button><button onclick="openStopMomentModal()" class="btn btn-ok">+ 잘 멈춘 순간</button></div>
           </div>
           ${rows.length ? perfCompareHtml(rows, scope) : ''}
-          <div class="grid-2 keep-2">
-            ${perfTileHtml('안전코칭', p.coaching.length, prev && prev.coaching.length, months.map(x => ({ month: x.month, n: x.p.coaching.length })))}
-            ${perfTileHtml('잘 멈춘 순간', p.stops.length, prev && prev.stops.length, months.map(x => ({ month: x.month, n: x.p.stops.length })), 'stop')}
+          <div class="grid-2">
+            ${perfTileHtml('coaching', p.coaching.length, prev && prev.coaching.length, months.map(x => ({ month: x.month, n: x.p.coaching.length })), scope, month)}
+            ${perfTileHtml('stops', p.stops.length, prev && prev.stops.length, months.map(x => ({ month: x.month, n: x.p.stops.length })), scope, month)}
           </div>
           ${p.best ? perfBestHtml(p.best, `${perfMonthLabel(month)} 대표 내용`) : `<p class="t-sm t-muted">${perfMonthLabel(month)} 기록이 아직 없습니다. 1건이라도 내용을 자세히 남겨 주세요.</p>`}
           ${rows.length ? '' : `<button onclick="openPerfList(${perfArgs(scope)})" class="btn btn-light">기록 모두 보기 · 대표 내용 고르기</button>`}
@@ -3911,18 +3938,29 @@
         </button>`;
     }
 
-    function openPerfList(plantId, deptId, procId) {
-      const month = selectedPerfMonth || nowMonthStr();
+    // 목록에서 기록을 열었다가 돌아올 수 있게 마지막 목록을 기억한다. 창을 닫으면 지운다.
+    let lastPerfList = null;
+    function openPerfList(plantId, deptId, procId, month = selectedPerfMonth || nowMonthStr(), kind = '') {
+      lastPerfList = [plantId, deptId, procId, month, kind];
       const p = getPerf({ plantId, deptId, procId }, month);
       const proc = procId && (appState.processes || []).find(x => x.id === procId);
       const name = proc ? proc.name : deptId ? `${getPlantName(plantId)} ${getDeptName(plantId, deptId)}` : plantId ? getPlantName(plantId) : '8개 공장';
-      const list = (title, items) => `<h4 class="t-md t-xbold">${title} ${items.length}건</h4>${items.map(perfItemRowHtml).join('') || '<p class="t-sm t-muted">기록이 없습니다.</p>'}`;
+      // 본부는 공장별, 공장은 부서별로 묶는다.
+      const groupOf = x => (procId || deptId ? '' : plantId ? getDeptName(plantId, x.ref.deptId || 'prod') : getPlantName(x.ref.plantId || 'sunchang'));
+      const order = [...PLANT_LIST.map(pl => pl.name), ...(plantId ? getPlantDepartments(plantId).map(d => d.name) : [])];
+      const list = (k, items) => {
+        const groups = [...new Set(items.map(groupOf))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+        return `<h4 class="t-md t-xbold">${PERF_KINDS[k]} ${items.length}건</h4>${groups.map(g => {
+          const mine = items.filter(x => groupOf(x) === g);
+          return `${g ? `<div class="perf-group">${escapeHtml(g)} ${mine.length}건</div>` : ''}${mine.map(perfItemRowHtml).join('')}`;
+        }).join('') || '<p class="t-sm t-muted">기록이 없습니다.</p>'}`;
+      };
       openModal(`
         <div class="stack">
-          ${modalHeadHtml(`${escapeHtml(name)} 실적`, `${perfMonthLabel(month)} · 기록을 누르면 자세히 보고 대표 내용으로 정할 수 있습니다.`)}
-          ${p.best ? perfBestHtml(p.best, '대표 내용') : ''}
-          ${list('안전코칭', p.coaching)}
-          ${list('잘 멈춘 순간', p.stops)}
+          ${modalHeadHtml(`${escapeHtml(name)} ${month === 'ALL' ? '전체 기간' : `${Number(month.slice(5))}월`} ${PERF_KINDS[kind] || '실적'}`, '기록을 누르면 자세히 보고 대표 내용으로 정할 수 있습니다.')}
+          ${p.best && !kind ? perfBestHtml(p.best, '대표 내용') : ''}
+          ${kind === 'stops' ? '' : list('coaching', p.coaching)}
+          ${kind === 'coaching' ? '' : list('stops', p.stops)}
         </div>
       `);
     }
@@ -3935,14 +3973,11 @@
     function openPerfItem(kind, id) {
       const x = findPerfItem(kind, id);
       if (!x) return;
-      const isStop = kind !== 'coachingLogs';
-      const part = (label, text) => `<div><div class="t-xs t-bold t-muted">${label}</div><div class="t-md">${text ? escapeHtml(text) : '<span class="t-muted">아직 적지 않음</span>'}</div></div>`;
       openModal(`
         <div class="stack">
+          ${lastPerfList ? `<button onclick="openPerfList(...lastPerfList)" class="link-btn">← 목록으로</button>` : ''}
           ${modalHeadHtml(escapeHtml(x.label), `${escapeHtml(perfPlace(x.ref))} · ${escapeHtml(x.who)} · ${escapeHtml(x.ref.date)}`)}
-          ${part(isStop ? '무엇을 보고 멈췄나' : '나눈 이야기', x.text)}
-          ${part(isStop ? '어떻게 고쳤나' : '달라진 점', x.action)}
-          ${isStop ? part('다시 생기지 않게 바꾼 것', x.change) : ''}
+          ${perfParts(x).map(([label, text]) => `<div class="perf-part"><span class="perf-part-label">${label}</span><span>${text ? escapeHtml(text) : '<span class="t-muted">아직 적지 않음</span>'}</span></div>`).join('')}
           <button onclick="setBestItem('${kind}', '${id}')" class="btn ${x.ref.featuredAt ? 'btn-light' : 'btn-primary'} btn-big">${x.ref.featuredAt ? '대표 내용에서 빼기' : '이달의 대표 내용으로 정하기'}</button>
           <div class="btn-row">
             <button onclick="openPerfEdit('${kind}', '${id}')" class="btn btn-light">내용 보태기</button>
@@ -4547,9 +4582,9 @@
           ${perf.best ? `
             <div style="margin-top:6px; padding:8px 12px; border:1px solid #057a55; border-radius:6px;">
               <div style="font-size:10px; color:#057a55; font-weight:700;">대표 내용 · ${escapeHtml(perf.best.label)} · ${escapeHtml(perfPlace(perf.best.ref))} · ${escapeHtml(perf.best.who)}</div>
-              <div style="font-size:12.5px; font-weight:700;">${escapeHtml(cutText(perf.best.text, 160))}</div>
-              ${perf.best.action ? `<div>→ ${escapeHtml(cutText(perf.best.action, 120))}</div>` : ''}
-              ${perf.best.change ? `<div>달라진 점: ${escapeHtml(cutText(perf.best.change, 120))}</div>` : ''}
+              <div style="display:flex; gap:14px; margin-top:4px;">
+                ${perfParts(perf.best).filter(([, text]) => text).map(([label, text]) => `<div style="flex:1;"><div style="font-size:10px; font-weight:700; color:#475569;">${label}</div><div style="font-size:12px; font-weight:600;">${escapeHtml(cutText(text, 110))}</div></div>`).join('')}
+              </div>
             </div>` : ''}
           ${perfRows.length ? `
             <table class="a4-table">
@@ -6630,7 +6665,7 @@
 
       const deptHead = card('운영부서장이 하는 일', steps([
         ['매일: [오늘 할 일]을 봅니다', '남은 점검 수와 고쳐야 할 것을 확인합니다.', '<strong>담당 미정</strong>인 것은 [담당 · 기한]을 눌러 담당과 기한을 정합니다. 기한을 미루면 이유와 횟수가 남습니다.', '개선 예정일이 지난 대책은 눌러서 마쳤는지 확인하고, 아니면 새 예정일을 정합니다.'],
-        ['매주: [한눈에 보기]에서 실적 현황을 봅니다', '우리 부서의 안전코칭과 잘 멈춘 순간의 건수, 최근 6개월 흐름, 대표 내용이 나옵니다. 위쪽에서 달을 바꿀 수 있습니다.'],
+        ['매주: [한눈에 보기]에서 실적 현황을 봅니다', '우리 부서의 안전코칭과 잘 멈춘 순간의 건수, 최근 6개월 흐름, 대표 내용이 나옵니다. 월별 막대를 누르면 그 달에 남긴 기록이 모두 나옵니다.'],
         ['매달: 대표 내용을 하나 고릅니다', '공장장과 경영진은 이 내용을 봅니다. 아래 "대표 내용 고르는 법"을 참고하세요.'],
         ['점검 항목을 다듬습니다', '[점검 > 자세히 보기]에서 현장과 맞지 않는 질문을 고치거나 더합니다. 삭제는 공장 총괄, SHE팀, 본부 계정에서 합니다.', '지금 하고 있는 안전조치가 [잘 됨]인지 [보완 필요]인지 표시합니다. 보완 필요는 고쳐야 할 것에 올라갑니다.'],
         ['TBM 화면을 쓰는 곳', '[TBM]에서 오늘 할 작업을 고르고 STOP 기준과 안전작업방법을 5분 동안 함께 읽습니다. [일지 미리보기 · 출력]으로 A4 일지를 인쇄합니다.']
@@ -6638,7 +6673,7 @@
 
       const plantHead = card('공장장이 하는 일', steps([
         ['회의 첫 10분에 [한눈에 보기]를 엽니다', '맨 위 색 상자가 결론입니다. 빨강은 멈춘 작업이나 기한이 지난 조치가 있다는 뜻, 주황은 급하지는 않지만 남은 일이 있다는 뜻, 초록은 이상이 없다는 뜻입니다.'],
-        ['실적 현황을 봅니다', '재해 건수 같은 후행지표보다 안전코칭과 잘 멈춘 순간을 먼저 봅니다.', '부서 이름을 누르면 그 부서의 기록과 대표 내용이 나옵니다.', '건수가 적은 부서에는 대표 내용 1건을 자세히 설명해 달라고 합니다.'],
+        ['실적 현황을 봅니다', '재해 건수 같은 후행지표보다 안전코칭과 잘 멈춘 순간을 먼저 봅니다.', '부서 이름을 누르면 그 부서의 기록과 대표 내용이 나옵니다.', '월별 막대를 누르면 그 달의 기록이 부서별로 묶여 나옵니다.', '건수가 적은 부서에는 대표 내용 1건을 자세히 설명해 달라고 합니다.'],
         ['숫자 여섯 개를 봅니다', '<strong>멈춘 작업</strong>: 지금 STOP인 것', '<strong>기한 지난 조치</strong>: 고치기로 한 날이 지난 것', '<strong>오늘 점검</strong>: 매일 점검할 항목 중 오늘 확인한 비율', '<strong>이번 달 고친 것</strong>: 조치 완료로 기록한 건수', '<strong>고치는 데 걸린 시간</strong>: 발견부터 조치 완료까지의 최근 30일 평균', '<strong>되풀이되는 전조</strong>: 30일 안에 2번 이상 이상이 나온 질문'],
         ['[위험성평가 등록]과 [강도 확인]을 합니다', '첫 화면 위쪽에 있습니다. 자세한 순서는 위의 [위험성평가 관리]를 누르면 나옵니다.'],
         ['[먼저 챙길 것]을 정리합니다', '멈춘 작업, 기한이 지난 조치 순서로 나옵니다. 담당이 없거나 여러 번 미룬 것부터 담당과 기한을 정합니다.'],
