@@ -78,6 +78,10 @@
       overflow-x: auto;
       white-space: nowrap;
     }
+    .place-bar { background: #f7f9fb; border-bottom: 1px solid #e5e8eb; padding: 8px 0; }
+    .place-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 3px 20px; max-width: 1380px; margin: 0 auto; }
+    .place-row .chip { min-height: 38px; padding: 6px 13px; white-space: nowrap; flex-shrink: 0; }
+    .place-label { width: 92px; flex-shrink: 0; font-size: 14px; font-weight: 700; color: #566070; }
     .tab-inner { display: flex; gap: 6px; padding: 0 20px; max-width: 1380px; margin: 0 auto; }
     .tab-btn {
       position: relative;
@@ -378,6 +382,9 @@
       .btn-xs { min-height: 40px; padding: 6px 12px; }
       .more-row > .btn-row { max-width: 46%; }
       .input, .select, .textarea, .header-select { font-size: 16px; min-height: 44px; }
+      .place-row { flex-wrap: nowrap; overflow-x: auto; padding: 3px 12px; scrollbar-width: none; }
+      .place-row .chip { min-height: 44px; }
+      .place-label { width: auto; }
       .tab-inner { padding: 0 6px; gap: 0; }
       .tab-btn { flex: 1; justify-content: center; padding: 14px 6px; }
       .app-header { padding: 8px 0; }
@@ -504,6 +511,9 @@
         </div>
       </div>
     </header>
+
+    <!-- 본부로 로그인했을 때만 보이는 공장·부서 바로 이동 줄 -->
+    <nav id="placeBar" class="place-bar hidden" aria-label="공장 · 부서 이동"></nav>
 
     <!-- 메뉴 (역할에 따라 renderHeaderAndTabs 가 채운다) -->
     <nav class="tab-bar">
@@ -2348,7 +2358,49 @@
       return false;
     }
 
-    function loginAsPlantDept(plantId, deptId) {
+    // 본부로 로그인한 사람인지. 공장이나 부서 화면으로 옮겨 가 있어도 참이다.
+    let localHQSession = false;
+    const isHQSession = () => (CLOUD ? window.SifCloud.scope === 'hq' : localHQSession);
+
+    // 본부가 공장·부서 화면을 오갈 때 쓴다. [기록]을 보던 중이면 [기록]을, 아니면 [한눈에 보기]를 연다.
+    function goToPlace(plantId, deptId) {
+      const tab = activeTab === 'records' ? 'records' : 'overview';
+      closeModal();
+      loginAsPlantDept(plantId, deptId, true);
+      switchTab(isOverviewUser() && tab === 'overview' ? 'dashboard' : tab);
+    }
+
+    function renderPlaceBar() {
+      const bar = document.getElementById('placeBar');
+      if (!bar) return;
+      const show = isHQSession();
+      bar.classList.toggle('hidden', !show);
+      if (!show) { bar.innerHTML = ''; return; }
+      const chip = (plantId, deptId, label, on) => `<button type="button" onclick="goToPlace('${plantId}', '${deptId}')" class="chip ${on ? 'on' : ''}" ${on ? 'aria-current="true"' : ''}>${escapeHtml(label)}</button>`;
+      const plant = getCurrentContextPlantId();
+      const html = `
+        <div class="place-row">
+          <span class="place-label">공장</span>
+          ${chip('hq', 'hq_admin', '본부 전체', isHQUser())}
+          ${PLANT_LIST.map(pl => chip(pl.id, 'admin', pl.shortName, currentUserPlantId === pl.id)).join('')}
+        </div>
+        ${plant === 'ALL' ? '' : `
+        <div class="place-row">
+          <span class="place-label">${escapeHtml(getPlantName(plant))}</span>
+          ${chip(plant, 'admin', '공장 총괄', currentUserPlantId === plant && currentUserDeptId === 'admin')}
+          ${getPlantDepartments(plant).map(d => chip(plant, d.id, d.name, currentUserPlantId === plant && currentUserDeptId === d.id)).join('')}
+        </div>`}`;
+      // 내용이 그대로면 두어, 휴대폰에서 옆으로 민 위치가 유지되게 한다.
+      if (bar.dataset.html === html && bar.innerHTML) return;
+      bar.dataset.html = html;
+      bar.innerHTML = html;
+      bar.querySelectorAll('.place-row').forEach(row => {
+        const on = row.querySelector('.on');
+        if (on) row.scrollLeft = on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
+      });
+    }
+
+    function loginAsPlantDept(plantId, deptId, quiet = false) {
       // 공장 계정은 자기 공장만 볼 수 있으므로 다른 사업장은 해당 비밀번호로 다시 로그인한다.
       if (CLOUD && window.SifCloud.scope !== 'hq' && window.SifCloud.scope !== plantId) {
         logoutAccount();
@@ -2357,6 +2409,7 @@
         return;
       }
       stopTbmTimer();
+      if (plantId === 'hq') localHQSession = true;
       currentUserPlantId = (plantId === 'hq' || PLANT_LIST.some(p => p.id === plantId)) ? plantId : 'hq';
       if (currentUserPlantId === 'hq') {
         currentUserDeptId = 'hq_admin';
@@ -2375,6 +2428,7 @@
       document.getElementById('loginOverlay')?.classList.add('hidden');
       document.getElementById('appShell')?.classList.remove('hidden');
       renderApp();
+      if (quiet) return;
 
       const label = currentUserPlantId === 'hq'
         ? '생산기술본부 (전 공장 통합 모니터링)'
@@ -2384,6 +2438,7 @@
 
     function logoutAccount() {
       stopTbmTimer();
+      localHQSession = false;
       if (CLOUD) {
         window.SifCloud.logout();
         appState = ensureStateIntegrity({ processes: [], bestStops: [], coachingLogs: [], stopLogs: [], plantDepartments: appState?.plantDepartments });
@@ -2398,12 +2453,16 @@
       renderLoginScreen();
     }
 
-    function openAccountSwitchModal() {
+    // 본부는 공장을 누르면 창이 닫히지 않고 그 공장의 부서가 바로 아래에 나온다.
+    function openAccountSwitchModal(pickedPlantId = '') {
       const curLabel = isHQUser()
         ? '생산기술본부'
         : `${getPlantName(currentUserPlantId)} · ${getDeptName(currentUserPlantId, currentUserDeptId)}`;
       const switchPlantId = isHQUser() ? (getCurrentContextPlantId() !== 'ALL' ? getCurrentContextPlantId() : 'sunchang') : currentUserPlantId;
-      const curPlantAccounts = getPlantAccounts(switchPlantId);
+      const hq = isHQSession();
+      const listPlantId = pickedPlantId || (isHQUser() ? '' : currentUserPlantId);
+      const curPlantAccounts = listPlantId ? getPlantAccounts(listPlantId) : [];
+      const go = hq ? 'goToPlace' : 'closeModal(); loginAsPlantDept';
 
       openModal(`
         <div class="stack">
@@ -2415,27 +2474,27 @@
 
           <div class="stack-sm">
             <div class="t-xs t-bold t-muted">생산기술본부 / 8개 공장 빠른 이동</div>
-            <button onclick="closeModal(); loginAsPlantDept('hq', 'hq_admin');" class="btn ${isHQUser() ? 'btn-primary' : 'btn-light'} btn-sm" style="width:100%;">
+            <button onclick="${go}('hq', 'hq_admin');" class="btn ${isHQUser() && !pickedPlantId ? 'btn-primary' : 'btn-light'} btn-sm" style="width:100%;">
               생산기술본부 (8개 공장 전체 모니터링)
             </button>
             <div class="plant-grid">
               ${PLANT_LIST.map(pl => `
-                <button onclick="closeModal(); loginAsPlantDept('${pl.id}', 'admin');" class="btn ${currentUserPlantId === pl.id ? 'btn-primary' : 'btn-light'} btn-xs" style="padding:7px 4px;">
+                <button onclick="${hq ? `openAccountSwitchModal('${pl.id}')` : `${go}('${pl.id}', 'admin')`};" class="btn ${listPlantId === pl.id ? 'btn-primary' : 'btn-light'} btn-xs" style="padding:7px 4px;">
                   ${pl.shortName}
                 </button>
               `).join('')}
             </div>
           </div>
 
-          ${!isHQUser() ? `
+          ${listPlantId ? `
             <div class="stack-sm" style="padding-top:8px; border-top:1px solid #e5e8eb;">
               <div class="flex-between">
-                <span class="t-xs t-bold t-muted">${escapeHtml(getPlantName(currentUserPlantId))} 부서 전환</span>
-                <button onclick="closeModal(); openDeptManagerModal('${currentUserPlantId}');" class="btn btn-xs btn-light">부서 생성 · 수정 · 삭제</button>
+                <span class="t-xs t-bold t-muted">${escapeHtml(getPlantName(listPlantId))} 부서 전환</span>
+                <button onclick="closeModal(); openDeptManagerModal('${listPlantId}');" class="btn btn-xs btn-light">부서 생성 · 수정 · 삭제</button>
               </div>
               <div class="dept-grid">
                 ${curPlantAccounts.map(acc => `
-                  <button onclick="closeModal(); loginAsPlantDept('${currentUserPlantId}', '${acc.id}');" class="btn ${acc.id === currentUserDeptId ? 'btn-primary' : 'btn-light'} btn-xs" style="padding:8px 6px;">
+                  <button onclick="${go}('${listPlantId}', '${acc.id}');" class="btn ${listPlantId === currentUserPlantId && acc.id === currentUserDeptId ? 'btn-primary' : 'btn-light'} btn-xs" style="padding:8px 6px;">
                     ${escapeHtml(acc.name)}
                   </button>
                 `).join('')}
@@ -2587,6 +2646,7 @@
     // ==================== 7. 헤더 & 탭 내비게이션 ====================
     function renderHeaderAndTabs() {
       const acc = getAccountById(currentUserDeptId, currentUserPlantId);
+      renderPlaceBar();
       const accBtn = document.getElementById('headerAccountBtn');
       if (accBtn) accBtn.textContent = isHQUser() ? '생산기술본부 ▾' : `${getPlantName(currentUserPlantId)} ${acc.name} ▾`;
 
