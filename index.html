@@ -3295,7 +3295,7 @@
           </div>
           <div>
             <label class="t-xs t-bold t-muted">공정명</label>
-            <input id="editProcNameInput" class="input" value="${escapeHtml(proc.name)}" />
+            <input id="editProcNameInput" class="input" value="${isUnnamedProc(proc) ? '' : escapeHtml(proc.name)}" placeholder="예: 당류공정" />
           </div>
           <div>
             <label class="t-xs t-bold t-muted">담당자</label>
@@ -3328,9 +3328,13 @@
         showToast('공정명을 입력해 주세요.', 'warn');
         return;
       }
+      const deptSel = document.getElementById('editProcDeptSelect');
+      if (findSameNameProc(name, proc.plantId || 'sunchang', deptSel ? deptSel.value : (proc.deptId || 'prod'), proc.id)) {
+        showToast(`이 부서에 '${name}' 공정이 이미 있습니다.`, 'warn');
+        return;
+      }
       proc.name = name;
       proc.manager = mgr || '미지정';
-      const deptSel = document.getElementById('editProcDeptSelect');
       if (deptSel) proc.deptId = deptSel.value;
       saveState();
       closeModal();
@@ -4308,8 +4312,8 @@
         </div>`;
     }
 
-    function startChecking() {
-      const target = homeProcesses().find(p => getDailyProgress([p]).left) || homeProcesses()[0];
+    function startChecking(procId = '') {
+      const target = getVisibleProcesses().find(p => p.id === procId) || homeProcesses().find(p => getDailyProgress([p]).left) || homeProcesses()[0];
       if (!target) return;
       stopTbmTimer();
       selectedProcessId = target.id;
@@ -4346,6 +4350,11 @@
             ${g.left
               ? `<button onclick="startChecking()" class="btn btn-primary btn-big">${g.done ? '이어서 점검' : '점검 시작'} <small>남은 ${g.left}건</small></button>`
               : `<p class="t-sm t-ok t-bold">${g.total ? '오늘 점검을 모두 마쳤습니다. 고맙습니다.' : '매일 점검할 항목이 없습니다.'}</p>`}
+            <h3 class="t-md t-bold" style="margin-top:6px;">공정별 점검</h3>
+            ${procs.map(p => {
+              const pg = getProcCheck(p);
+              return `<button onclick="startChecking('${p.id}')" class="list-btn"><span class="t-md t-bold">${escapeHtml(p.name)}</span><span class="t-sm ${pg.finished ? 't-ok t-bold' : ''}" style="white-space:nowrap;">${pg.text} ›</span></button>`;
+            }).join('')}
           </div>
 
           <div class="grid-2 keep-2">
@@ -4473,11 +4482,12 @@
     // 공장 총괄이 위험성평가를 등록하고 강도를 고치는 입구
     function renderRiskEntryHtml() {
       const audit = getScopeProcesses().reduce((a, p) => a + getProcessAuditCounts(p).total, 0);
+      const unnamed = getScopeProcesses().filter(isUnnamedProc).length;
       const item = (tab, title, desc, tag = '') => `
         <button onclick="switchTab('${tab}')" class="list-btn"><span><strong class="t-md">${title}</strong><br><span class="t-sm t-muted">${desc}</span></span>${tag || '<span class="t-muted">›</span>'}</button>`;
       return `
         <div class="grid-2">
-          ${item('data', '위험성평가 등록', '엑셀 표를 붙여넣어 점검 목록을 만듭니다.')}
+          ${item('data', '위험성평가 등록', unnamed ? '공정명이 없는 공정이 있습니다. 눌러서 이름을 넣어 주세요.' : '공정명을 적고 엑셀 표를 붙여넣어 점검 목록을 만듭니다.', unnamed ? `<span class="badge badge-stop">${unnamed}개</span>` : '')}
           ${item('audit', '강도 확인', '잘못 적힌 강도 점수를 찾아 고칩니다.', audit ? `<span class="badge badge-fix">${audit}건</span>` : '')}
         </div>`;
     }
@@ -4740,15 +4750,24 @@
             ${item(`강도 확인${audit ? ` ${audit}건` : ''}`, '잘못 적힌 강도 점수를 찾아 고치기', "switchTab('audit')")}
             ${item('부서 관리', '부서 이름 바꾸기, 추가, 삭제', `openDeptManagerModal('${plant}')`)}
           </div>
-          <div class="card stack-sm">
-            <h3 class="t-md t-xbold">공정 ${procs.length}개</h3>
-            ${procs.map(p => `
-              <div class="list-btn">
-                <span class="t-sm"><strong>${escapeHtml(p.name)}</strong><br><span class="t-xs t-muted">${escapeHtml(getPlantName(p.plantId))} ${escapeHtml(getDeptName(p.plantId, p.deptId))} · 담당 ${escapeHtml(p.manager || '미지정')} · SIF ${(p.sifList || []).filter(s => !isFieldReport(s)).length}건</span></span>
-                <span class="btn-row"><button onclick="manageProcess('${p.id}', 'edit')" class="btn btn-sm btn-light">수정</button><button onclick="manageProcess('${p.id}', 'delete')" class="btn btn-sm btn-danger-soft">삭제</button></span>
-              </div>`).join('') || '<p class="t-sm t-muted">등록된 공정이 없습니다.</p>'}
-          </div>
+          ${processListCardHtml(procs)}
           ${!CLOUD || window.SifCloud.scope === 'hq' ? `<div><button onclick="resetAllData()" class="link-btn t-danger">모든 데이터 초기화</button></div>` : ''}
+        </div>`;
+    }
+
+    // 예전에는 공정명을 못 읽으면 '신규 공정 3'처럼 저장됐다. 이런 공정은 이름을 넣도록 알린다.
+    const isUnnamedProc = p => /^(신규 공정 \d+|미지정|무제 공정)$/.test(String(p.name || '').trim()) || !String(p.name || '').trim();
+
+    function processListCardHtml(procs) {
+      const sorted = [...procs].sort((a, b) => isUnnamedProc(b) - isUnnamedProc(a));
+      return `
+        <div class="card stack-sm">
+          <h3 class="t-md t-xbold">등록된 공정 ${procs.length}개</h3>
+          ${sorted.map(p => `
+            <div class="list-btn">
+              <span class="t-sm"><strong class="t-md">${escapeHtml(p.name)}</strong>${isUnnamedProc(p) ? ' <span class="badge badge-stop">공정명 필요</span>' : ''}<br><span class="t-sm t-muted">${escapeHtml(getPlantName(p.plantId))} ${escapeHtml(getDeptName(p.plantId, p.deptId))} · 담당 ${escapeHtml(p.manager || '미지정')} · SIF ${(p.sifList || []).filter(s => !isFieldReport(s)).length}건</span></span>
+              <span class="btn-row"><button onclick="manageProcess('${p.id}', 'edit')" class="btn btn-sm ${isUnnamedProc(p) ? 'btn-primary' : 'btn-light'}">공정명 · 부서 고치기</button><button onclick="manageProcess('${p.id}', 'delete')" class="btn btn-sm btn-danger-soft">삭제</button></span>
+            </div>`).join('') || '<p class="t-sm t-muted">등록된 공정이 없습니다.</p>'}
         </div>`;
     }
 
@@ -4770,11 +4789,45 @@
       return dailySifs(proc).find(s => !isSifChecked(s))?.sifId || null;
     }
 
+    // 매일 볼 항목이 없는 공정은 빈 화면 대신 월 1회 점검 항목을 바로 보여 준다.
+    const monthlySifs = proc => (proc.sifList || []).filter(s => Number(s.tier) === 2 && !isFieldReport(s));
+    function shownTier(proc) {
+      const noDaily = !proc.sifList.some(s => Number(s.tier) !== 2 && (!isFieldReport(s) || isOpenIssue(s)));
+      return masterTierFilter === '1' && noDaily && monthlySifs(proc).length ? '2' : masterTierFilter;
+    }
+
+    // 공정 하나의 점검 진행. 매일 볼 것이 없으면 월 1회 점검으로 센다.
+    function getProcCheck(proc) {
+      const g = getDailyProgress([proc]);
+      const monthly = !g.total && monthlySifs(proc).length > 0;
+      const list = monthly ? monthlySifs(proc) : [];
+      const done = monthly ? list.filter(isSifChecked).length : g.done;
+      const total = monthly ? list.length : g.total;
+      const finished = total > 0 && done === total;
+      return { monthly, done, total, finished, text: !total ? '점검 항목 없음' : `${monthly ? '월 1회 ' : ''}${finished ? '완료' : `${done}/${total}`}` };
+    }
+
     function getMasterList(proc) {
+      const tier = shownTier(proc);
       // 조치가 끝난 현장 위험(예전 신고)은 '전체'와 기록에서만 보인다.
-      if (masterTierFilter === '1') return proc.sifList.filter(s => Number(s.tier) !== 2 && (!isFieldReport(s) || isOpenIssue(s)));
-      if (masterTierFilter === '2') return proc.sifList.filter(s => Number(s.tier) === 2);
+      if (tier === '1') return proc.sifList.filter(s => Number(s.tier) !== 2 && (!isFieldReport(s) || isOpenIssue(s)));
+      if (tier === '2') return proc.sifList.filter(s => Number(s.tier) === 2);
       return proc.sifList;
+    }
+
+    // 부서에 등록된 공정을 모두 보여 주고, 고른 공정의 점검표만 연다.
+    function renderProcessPicker(proc) {
+      const procs = getVisibleProcesses();
+      return `
+        <div class="card card-sm stack-sm">
+          <div class="flex-between">
+            <span class="t-md t-bold">어느 공정을 점검하나요?</span>
+            ${isManagerRole() || isUnnamedProc(proc) ? `<button onclick="manageProcess('${proc.id}', 'edit')" class="link-btn">${isUnnamedProc(proc) ? '공정명 넣기' : '공정명 고치기'}</button>` : ''}
+          </div>
+          <div class="chip-row">${procs.map(p => {
+            return `<button onclick="onProcessChange('${p.id}')" class="chip ${p.id === proc.id ? 'on' : ''}" ${p.id === proc.id ? 'aria-current="true"' : ''}>${escapeHtml(p.name)} · ${getProcCheck(p).text}</button>`;
+          }).join('')}</div>
+        </div>`;
     }
 
     function renderSifMasterTab() {
@@ -4784,22 +4837,26 @@
       // 좁은 화면에서는 선택한 항목 바로 아래에 점검표를 펼치고, 선택이 없으면 모두 접어 둔다.
       const inline = isInlineSifLayout();
       if (!selectedSifId || !list.some(s => s.sifId === selectedSifId)) {
-        selectedSifId = inline ? null : ((masterTierFilter === '1' && nextUncheckedSifId(proc)) || list[0]?.sifId || null);
+        selectedSifId = inline ? null : ((shownTier(proc) === '1' && nextUncheckedSifId(proc)) || list[0]?.sifId || null);
       }
       const sel = list.find(s => s.sifId === selectedSifId) || null;
       const g = getDailyProgress([proc]);
+      const tier = shownTier(proc);
+      const mine = getProcCheck(proc);
+      const nextProc = getScopeProcesses().find(p => p.id !== proc.id && getDailyProgress([p]).left);
       const count = t => proc.sifList.filter(s => (Number(s.tier) === 2) === (t === 2) && (!isFieldReport(s) || isOpenIssue(s))).length;
-      const filterBtn = (t, label) => `<button onclick="setMasterTierFilter('${t}')" class="chip ${masterTierFilter === t ? 'on' : ''}">${label}</button>`;
+      const filterBtn = (t, label) => `<button onclick="setMasterTierFilter('${t}')" class="chip ${tier === t ? 'on' : ''}">${label}</button>`;
       return `
         <div class="stack">
-          ${renderSingleProcessNoticeBar(proc)}
+          ${renderProcessPicker(proc)}
           <div class="card card-sm stack-sm">
             <div class="flex-between">
-              <span class="t-md t-bold">오늘 점검 <span class="${g.left ? '' : 't-ok'}">${g.done} / ${g.total}</span></span>
+              <span class="t-md t-bold">${escapeHtml(proc.name)} ${mine.monthly ? '월 1회 점검' : '오늘 점검'} <span class="${mine.finished ? 't-ok' : ''}">${mine.done} / ${mine.total}</span></span>
               <button onclick="editCheckerName()" class="link-btn">${getCheckerName() ? `점검자 ${escapeHtml(getCheckerName())}` : '점검자 이름 적기'}</button>
             </div>
-            ${progressBarHtml(g.rate)}
-            ${!g.left && g.total ? '<p class="t-sm t-ok t-bold">오늘 점검을 모두 마쳤습니다. 고맙습니다.</p>' : ''}
+            ${progressBarHtml(mine.total ? Math.round(mine.done / mine.total * 100) : 0)}
+            ${mine.monthly ? '<p class="t-sm t-muted">이 공정에는 매일 점검할 항목이 없어 월 1회 점검 항목을 보여 줍니다. 매일 볼 항목은 [자세히 보기]에서 매일 점검으로 바꿀 수 있습니다.</p>' : ''}
+            ${!g.left && g.total ? `<p class="t-sm t-ok t-bold">이 공정의 오늘 점검을 모두 마쳤습니다. 고맙습니다.</p>${nextProc ? `<button onclick="startChecking('${nextProc.id}')" class="btn btn-primary btn-big">다음 공정 점검 <small>${escapeHtml(nextProc.name)}</small></button>` : ''}` : ''}
             <div class="chip-row">
               ${filterBtn('1', `매일 점검 ${count(1)}`)}
               ${filterBtn('2', `월 1회 점검 ${count(2)}`)}
@@ -4951,7 +5008,7 @@
     function afterCheck(proc, sif, message) {
       recordDailyStats(proc);
       saveState();
-      const next = masterTierFilter === '1' && isSifChecked(sif) && !isOpenIssue(sif) ? nextUncheckedSifId(proc) : null;
+      const next = shownTier(proc) === '1' && isSifChecked(sif) && !isOpenIssue(sif) ? nextUncheckedSifId(proc) : null;
       if (next && next !== sif.sifId) {
         selectedSifId = next;
         renderApp();
@@ -4960,7 +5017,7 @@
         preserveLeftScroll(() => renderApp());
       }
       const g = getDailyProgress([proc]);
-      if (message) showToast(isSifChecked(sif) && masterTierFilter === '1' ? (g.left ? `점검 ${g.done}/${g.total} 완료` : '오늘 점검을 모두 마쳤습니다.') : message, 'success');
+      if (message) showToast(isSifChecked(sif) && shownTier(proc) === '1' ? (g.left ? `점검 ${g.done}/${g.total} 완료` : '이 공정의 오늘 점검을 모두 마쳤습니다.') : message, 'success');
     }
 
     function setPrecursorResult(sifId, pIdx, result) {
@@ -5974,6 +6031,7 @@
       if (!sel) return;
       const depts = getPlantDepartments(plantId);
       sel.innerHTML = depts.map(d => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join('');
+      updateDeptProcsText();
     }
 
     function renderDataTab() {
@@ -6004,14 +6062,21 @@
                 <select id="importTargetPlantSelect" class="select ${isHQUser() ? '' : 'hidden'}" style="width:auto;" aria-label="등록할 공장" onchange="onImportTargetPlantChange(this.value)">
                   ${PLANT_LIST.map(pl => `<option value="${pl.id}" ${pl.id === targetPlantDefault ? 'selected' : ''}>${pl.name}</option>`).join('')}
                 </select>
-                <select id="importTargetDeptSelect" class="select" style="width:auto;">
+                <select id="importTargetDeptSelect" class="select" style="width:auto;" onchange="updateDeptProcsText()">
                   ${targetDepts.map(d => `<option value="${d.id}" ${d.id === targetDeptDefault ? 'selected' : ''}>${escapeHtml(d.name)}</option>`).join('')}
                 </select>
               </div>
+              <p id="importDeptProcs" class="t-sm t-muted">${escapeHtml(deptProcsText(targetPlantDefault, targetDeptDefault))}</p>
             </div>
 
             <div class="stack-sm">
-              <label class="field-label" for="excelRawInput" style="margin-bottom:0;">2. 엑셀 표를 복사해 붙여넣으세요</label>
+              <label class="field-label" for="importProcName0" style="margin-bottom:0;">2. 공정명을 적어 주세요</label>
+              <div id="importProcNames" class="stack-sm">${procNameInputsHtml()}</div>
+              <p class="t-sm t-muted">부서에서는 이 이름으로 공정을 골라 점검합니다. 비워 두면 표에 적힌 공정명을 읽어 옵니다.</p>
+            </div>
+
+            <div class="stack-sm">
+              <label class="field-label" for="excelRawInput" style="margin-bottom:0;">3. 엑셀 표를 복사해 붙여넣으세요</label>
               <textarea id="excelRawInput" class="textarea" rows="9" placeholder="엑셀에서 표 전체를 드래그해 복사한 뒤 여기에 붙여넣기" oninput="clearConvertedJson()"></textarea>
               <label class="t-sm">또는 파일 올리기 (txt, tsv, csv, json)
                 <input type="file" id="excelOrJsonFileInput" accept=".txt,.tsv,.csv,.json" class="input" onchange="handleExcelOrJsonFileUpload(event)" />
@@ -6019,7 +6084,7 @@
             </div>
 
             <div class="stack-sm">
-              <span class="field-label" style="margin-bottom:0;">3. 내용을 확인하고 등록하세요</span>
+              <span class="field-label" style="margin-bottom:0;">4. 내용을 확인하고 등록하세요</span>
               <p id="excelConvertStatus" class="t-sm t-muted">아직 붙여넣은 내용이 없습니다.</p>
               <div class="grid-2">
                 <button onclick="runExcelToJsonConvert()" class="btn btn-light btn-big">내용 확인</button>
@@ -6039,6 +6104,8 @@
               </div>
             </details>
           </div>
+
+          ${processListCardHtml(getScopeProcesses())}
 
           ${proc ? `
             <div class="card stack-sm">
@@ -6373,9 +6440,10 @@
       };
 
       const rows = parseTSV(text);
-      const result = { '공정명': '', '담당자': '', '세부작업목록': [] };
       const mgr = text.match(/담당자\s*:\s*([^\s\)\t\n]+)/);
-      if (mgr) result['담당자'] = mgr[1];
+      const newProc = name => ({ '공정명': name, '담당자': mgr ? mgr[1] : '', '세부작업목록': [] });
+      let result = newProc('');
+      const all = [result];
 
       let current = null;
       for (const raw of rows) {
@@ -6383,10 +6451,20 @@
         const ne = cells.filter(c => c !== '');
         if (!ne.length) continue;
 
-        const pi = cells.findIndex(c => /■\s*공정명/.test(c));
+        // '■ 공정명 | 당류공정', '공정명: 당류공정'을 모두 읽는다. 표의 제목 줄(공정명 | 세부작업 | ...)은 이름이 아니다.
+        const pi = cells.findIndex(c => /^[■□▣●○◆▶\s]*공\s*정\s*명\s*([:：]|$)/.test(c) || /■\s*공정명/.test(c));
         if (pi >= 0) {
-          result['공정명'] = cells.slice(pi + 1).find(c => c !== '') || '';
-          continue;
+          const inCell = cells[pi].replace(/^.*?공\s*정\s*명\s*[:：]?\s*/, '');
+          const name = inCell || cells.slice(pi + 1).find(c => c !== '') || '';
+          if (!/^(세부\s*작업|작업|위험|유해|NO\.?$|담당|부서)/i.test(name)) {
+            // 한 번에 붙여넣은 표에 공정이 여러 개면 공정마다 나눈다. 같은 이름이 다시 나오면 이어 붙인다.
+            const same = all.find(p => name && p['공정명'] === name);
+            if (same) result = same;
+            else if (name && result['세부작업목록'].length) { result = newProc(name); all.push(result); }
+            else if (name) result['공정명'] = name;
+            current = null;
+            continue;
+          }
         }
         if (!result['공정명']) {
           const titleCell = ne.find(c => /유해위험요인파악\s*\(([^)]+)\)/.test(c));
@@ -6437,13 +6515,68 @@
           });
         }
       }
-      return result;
+      const filled = all.filter(p => p['세부작업목록'].length);
+      return filled.length > 1 ? filled : (filled[0] || result);
+    }
+
+    // ---- 등록할 공정명 ----
+    // 직접 적은 이름은 표에서 읽은 이름보다 앞선다.
+    let importProcs = [{ name: '', typed: false, note: '' }];
+
+    function procNameInputsHtml() {
+      return importProcs.map((p, i) => `
+        <div>
+          ${importProcs.length > 1 ? `<div class="t-sm t-muted">${i + 1}번째 공정 · ${escapeHtml(p.note)}</div>` : ''}
+          <input id="importProcName${i}" class="input" value="${escapeHtml(p.name)}" oninput="setImportProcName(${i}, this.value)" aria-label="공정명 ${i + 1}" placeholder="예: 당류공정" />
+        </div>`).join('');
+    }
+
+    function setImportProcName(i, value) {
+      importProcs[i].name = value.trim();
+      importProcs[i].typed = !!value.trim();
+    }
+
+    function setImportProcs(next) {
+      importProcs = next;
+      const box = document.getElementById('importProcNames');
+      if (box) box.innerHTML = procNameInputsHtml();
+    }
+
+    function readImportProcNames(data) {
+      const list = Array.isArray(data) ? data : [data];
+      setImportProcs(list.map((p, i) => {
+        const steps = Array.isArray(p?.['세부작업목록']) ? p['세부작업목록'] : [];
+        const old = importProcs.length === list.length || list.length === 1 ? importProcs[i] : null;
+        return {
+          name: old?.typed ? old.name : String(p?.['공정명'] || '').trim(),
+          typed: !!old?.typed,
+          note: `세부작업 ${steps.length}개${steps[0] ? ` (${steps[0]['세부작업']}${steps.length > 1 ? ' 외' : ''})` : ''}`
+        };
+      }));
+    }
+
+    function deptProcsText(plantId, deptId) {
+      const names = (appState.processes || []).filter(p => (p.plantId || 'sunchang') === plantId && (p.deptId || 'prod') === deptId).map(p => p.name);
+      return names.length ? `이 부서에 등록된 공정: ${names.join(', ')}` : '이 부서에는 아직 등록된 공정이 없습니다.';
+    }
+
+    function updateDeptProcsText() {
+      const el = document.getElementById('importDeptProcs');
+      const val = id => document.getElementById(id)?.value;
+      if (el) el.textContent = deptProcsText(val('importTargetPlantSelect'), val('importTargetDeptSelect'));
+    }
+
+    function findSameNameProc(name, plantId, deptId, exceptId = '') {
+      return (appState.processes || []).find(p => p.id !== exceptId && p.name === name && (p.plantId || 'sunchang') === plantId && (p.deptId || 'prod') === deptId);
     }
 
     // 표를 고치면 앞서 변환한 결과를 버린다. 옛 내용이 등록되는 것을 막는다.
     function clearConvertedJson() {
       const out = document.getElementById('jsonOutputArea');
       if (out) out.value = '';
+      const st = document.getElementById('excelConvertStatus');
+      if (st) st.textContent = '[내용 확인]을 누르면 표를 읽어 공정명을 채웁니다.';
+      if (importProcs.length > 1) setImportProcs([{ name: '', typed: false, note: '' }]);
     }
 
     function runExcelToJsonConvert() {
@@ -6457,9 +6590,13 @@
         const data = convertExcelTsvToJson(raw);
         const out = document.getElementById('jsonOutputArea');
         if (out) out.value = JSON.stringify(data, null, 2);
-        const hazards = data['세부작업목록'].flatMap(t => t['위험요인목록']);
+        const list = Array.isArray(data) ? data : [data];
+        const steps = list.flatMap(p => p['세부작업목록']);
+        const hazards = steps.flatMap(t => t['위험요인목록']);
+        if (hazards.length) readImportProcNames(data);
+        const noName = importProcs.some(p => !p.name);
         if (st) st.textContent = hazards.length
-          ? `공정명 "${data['공정명'] || '미지정'}", 세부작업 ${data['세부작업목록'].length}개, 위험요인 ${hazards.length}건을 읽었습니다. 강도 4점 ${hazards.filter(h => Number(h['강도']) >= 4).length}건이 점검 목록이 됩니다.`
+          ? `공정 ${list.length}개, 세부작업 ${steps.length}개, 위험요인 ${hazards.length}건을 읽었습니다. 강도 4점 ${hazards.filter(h => Number(h['강도']) >= 4).length}건이 점검 목록이 됩니다. ${noName ? '표에서 공정명을 찾지 못했습니다. 위의 공정명 칸에 적어 주세요.' : `공정명은 ${importProcs.map(p => `"${p.name}"`).join(', ')}입니다. 다르면 위에서 고쳐 주세요.`}`
           : '위험요인을 찾지 못했습니다. 제목 줄까지 포함해 표 전체를 복사했는지 확인해 주세요.';
       } catch (e) {
         if (st) st.textContent = `표를 읽지 못했습니다. ${e.message}`;
@@ -6483,8 +6620,9 @@
           } catch (e) {}
           const out = document.getElementById('jsonOutputArea');
           if (out) out.value = txt;
+          try { readImportProcNames(JSON.parse(txt)); } catch (e) {}
           const st = document.getElementById('excelConvertStatus');
-          if (st) st.textContent = `${f.name} 파일을 불러왔습니다. [등록하기]를 눌러 주세요.`;
+          if (st) st.textContent = `${f.name} 파일을 불러왔습니다. 위의 공정명을 확인하고 [등록하기]를 눌러 주세요.`;
         } else {
           const inp = document.getElementById('excelRawInput');
           if (inp) inp.value = txt;
@@ -6542,11 +6680,21 @@
       }
       const plantId = document.getElementById('importTargetPlantSelect')?.value || (isHQUser() ? 'sunchang' : currentUserPlantId);
       const deptId = document.getElementById('importTargetDeptSelect')?.value || (getAccountById(currentUserDeptId, plantId).isAdmin ? (getPlantDepartments(plantId)[0]?.id || 'prod') : currentUserDeptId);
+      if (importProcs.length !== list.length || (list.length > 1 && importProcs.every(p => !p.name))) readImportProcNames(parsed);
+      const names = importProcs.map((p, i) => p.name || String(list[i]['공정명'] || '').trim());
+      const askName = (i, msg) => {
+        setImportProcs(importProcs.map((p, k) => ({ ...p, name: names[k] })));
+        document.getElementById(`importProcName${i}`)?.focus();
+        showToast(msg, 'warn');
+      };
+      const empty = names.findIndex(n => !n);
+      if (empty >= 0) { askName(empty, '공정명을 적어 주세요. 부서에서 공정별로 점검할 때 쓰입니다.'); return; }
+      const dup = names.findIndex((n, i) => names.indexOf(n) !== i || findSameNameProc(n, plantId, deptId));
+      if (dup >= 0) { askName(dup, `이 부서에 '${names[dup]}' 공정이 이미 있습니다. 다른 이름으로 적어 주세요.`); return; }
       let addedCount = 0;
 
       list.forEach((rawProc, pIndex) => {
         const steps = Array.isArray(rawProc['세부작업목록']) ? rawProc['세부작업목록'] : [];
-        const procName = String(rawProc['공정명'] || '').trim() || `신규 공정 ${appState.processes.length + 1}`;
         const mgr = String(rawProc['담당자'] || '').trim() || '미지정';
 
         const sifList = [];
@@ -6580,7 +6728,7 @@
           id: newId,
           plantId,
           deptId,
-          name: procName,
+          name: names[pIndex],
           manager: mgr,
           rawSteps: steps,
           sifList,
@@ -6593,12 +6741,13 @@
       });
 
       saveState();
+      importProcs = [{ name: '', typed: false, note: '' }];
       selectedSifId = null;
       // 등록하면 바로 강도 점수를 확인하도록 이어 준다.
       const audit = getProcessAuditCounts(getActiveProcess()).total;
       if (audit) switchTab('audit');
       else switchTab('dashboard');
-      showToast(`공정 ${addedCount}개를 등록했습니다.${audit ? ` 강도를 다시 볼 항목이 ${audit}건 있습니다.` : ''}`, 'success');
+      showToast(`${addedCount > 1 ? `공정 ${addedCount}개를` : `'${names[0]}' 공정을`} 등록했습니다.${audit ? ` 강도를 다시 볼 항목이 ${audit}건 있습니다.` : ''}`, 'success');
     }
 
     function backupCurrentProcessJson() {
@@ -6650,6 +6799,7 @@
       };
       const out = document.getElementById('jsonOutputArea');
       if (out) out.value = JSON.stringify(sample, null, 2);
+      readImportProcNames(sample);
       const st = document.getElementById('excelConvertStatus');
       if (st) st.textContent = '연습용 예시를 불러왔습니다. [등록하기]를 누르면 실제 공정으로 저장됩니다.';
     }
@@ -6715,7 +6865,7 @@
 
       const worker = card('관리감독자가 하는 일', steps([
         ['로그인', '공장과 부서를 고르고 비밀번호를 넣습니다.', '첫 화면은 [오늘 할 일]입니다. 남은 점검, 고쳐야 할 것, 최근에 고친 것이 한 화면에 나옵니다.'],
-        ['작업 전에 [점검 시작]을 누릅니다', '확인하지 않은 항목부터 열립니다. [점검자 이름 적기]에 이름을 한 번 적어 두면 이 기기에서 계속 씁니다.', '휴대폰에서는 누른 항목 바로 아래에 점검표가 펼쳐집니다.'],
+        ['작업 전에 점검할 공정을 누릅니다', '[오늘 할 일]의 [공정별 점검]에서 공정을 고르거나 [점검 시작]을 누릅니다. [점검] 화면 맨 위에서도 공정을 바꿀 수 있습니다.', '확인하지 않은 항목부터 열립니다. [점검자 이름 적기]에 이름을 한 번 적어 두면 이 기기에서 계속 씁니다.', '휴대폰에서는 누른 항목 바로 아래에 점검표가 펼쳐집니다.'],
         ['질문을 보고 담당 구역의 현장을 확인합니다', '이상이 없으면 <strong>[아니요, 이상 없음]</strong>을 누릅니다.', '모두 확인했고 이상이 없으면 <strong>[모두 봤고 이상 없어요]</strong>를 한 번만 누르면 됩니다.', '한 항목이 끝나면 다음 항목이 저절로 열립니다.', '최근에 이상이 있던 항목은 하나씩 눌러 확인합니다.'],
         ['이상이 있으면 [예, 이상 있음]을 누릅니다', '무엇을 봤는지, 누가 고칠지 적습니다. 비워 두어도 기록됩니다.', '사람이 크게 다칠 수 있으면 작업을 멈추게 하고 <strong>[지금 멈추기]</strong>를 누릅니다.', '작업은 할 수 있지만 고쳐야 하면 <strong>[고쳐야 해요]</strong>를 누르고 기한을 고릅니다.'],
         ['고친 뒤에는 [조치 완료]를 누릅니다', '<strong>완전히 고쳤어요</strong>: 무엇을 했는지와 확인한 사람을 적으면 풀립니다. 이상이 있던 질문은 다시 확인합니다.', '<strong>임시로 막았어요</strong>: STOP은 FIX로 바뀌고, 완전히 고칠 기한이 새로 잡힙니다.'],
@@ -6749,9 +6899,11 @@
       const manage = card('위험성평가 등록 (공장 총괄 계정)', steps([
         ['[한눈에 보기]에서 [위험성평가 등록]을 누릅니다', '공장 총괄 계정으로 로그인하면 첫 화면 위쪽에 있습니다.'],
         ['어느 부서의 공정인지 고릅니다', '등록한 공정은 그 부서의 [점검]에 나타납니다.'],
+        ['공정명을 적습니다', '예: 당류공정. 부서에서는 이 이름으로 공정을 골라 점검합니다.', '비워 두면 표에 적힌 공정명을 읽어 옵니다. 표에도 없으면 등록되지 않고 적어 달라고 알려 줍니다.', '표 하나에 공정이 여러 개면 공정마다 이름 칸이 나오고, 따로따로 등록됩니다.'],
         ['엑셀 위험성평가 표를 붙여넣습니다', '제목 줄까지 표 전체를 복사합니다. 파일(txt, tsv, csv, json)로 올려도 됩니다.'],
         ['[내용 확인]을 누릅니다', '공정명, 세부작업 수, 위험요인 수, 강도 4점 건수가 엑셀과 맞는지 봅니다.'],
-        ['[등록하기]를 누릅니다', '강도 4점 항목이 점검 목록이 되고, 사망사고 사례에서 뽑은 전조 질문이 저절로 붙습니다.', '강도를 다시 볼 항목이 있으면 [강도 확인] 화면이 바로 열립니다.']
+        ['[등록하기]를 누릅니다', '강도 4점 항목이 점검 목록이 되고, 사망사고 사례에서 뽑은 전조 질문이 저절로 붙습니다.', '강도를 다시 볼 항목이 있으면 [강도 확인] 화면이 바로 열립니다.'],
+        ['이미 등록한 공정의 이름을 고칩니다', '같은 화면 아래 [등록된 공정]에서 [공정명 · 부서 고치기]를 누릅니다. 점검 기록은 그대로 남습니다.']
       ])) + card('강도 확인: 잘못 적힌 점수 고치기', `
         <p class="t-sm">공장 총괄은 첫 화면 위쪽의 [강도 확인], SHE팀은 [관리 > 강도 확인], 본부는 [기록] 맨 아래의 [관리 > 강도 확인]에서 엽니다.</p>
         ${steps([
